@@ -30,8 +30,12 @@ pub async fn database() -> laravel::Result<()> {
 
     let mut all_videos = Vec::new();
     for channel in [&youtube, &youtube2, &twitch, &twitter] {
+        // PHP's VideoFactory derives source_type from the channel; the Rust
+        // factory defaults to "youtube", so set it per channel here.
+        let channel_type = channel.r#type.clone();
         let videos = Video::factory()
             .for_(Video::channel, channel)
+            .state(move |video, _| video.source_type(channel_type.clone()))
             .count(8)
             .create()
             .await?;
@@ -86,9 +90,15 @@ pub async fn database() -> laravel::Result<()> {
 
     // Visibility / livestream cases on the second channel's videos.
     let mut unlisted = all_videos[8].clone();
-    update!(unlisted { source_visibility: "unlisted" }).await?;
+    update!(unlisted {
+        source_visibility: "unlisted"
+    })
+    .await?;
     let mut private = all_videos[9].clone();
-    update!(private { source_visibility: "private" }).await?;
+    update!(private {
+        source_visibility: "private"
+    })
+    .await?;
     let mut live = all_videos[10].clone();
     update!(live { is_livestream: true }).await?;
 

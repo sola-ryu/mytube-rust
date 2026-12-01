@@ -23,6 +23,8 @@ pub fn configure() -> ApplicationBuilder {
             ("SEARCH_ENGINE", "database"),
             ("SESSION_DRIVER", "memory"),
             ("SMS_SENDER", "log"),
+            ("VIDEO_FILE_FILESYSTEM_PREFIXES", "/storage/Videos"),
+            ("VIDEO_FILE_URL_PREFIXES", "https://videos.example.com/~user/videos/"),
             ("WORKFLOW_STORE", "memory"),
         ])
         .refresh_database()

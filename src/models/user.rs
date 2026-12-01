@@ -34,19 +34,19 @@ pub struct User {
     #[belongs_to_many(
         table = "user_favorite_videos",
         foreign_join_key = "user_id",
-        related_join_key = "video_id",
+        related_join_key = "video_id"
     )]
     pub favorite_videos: BelongsToMany<Video>,
     #[belongs_to_many(
         table = "user_favorite_playlists",
         foreign_join_key = "user_id",
-        related_join_key = "playlist_id",
+        related_join_key = "playlist_id"
     )]
     pub favorite_playlists: BelongsToMany<Playlist>,
     #[belongs_to_many(
         table = "user_favorite_channels",
         foreign_join_key = "user_id",
-        related_join_key = "channel_id",
+        related_join_key = "channel_id"
     )]
     pub favorite_channels: BelongsToMany<Channel>,
 }

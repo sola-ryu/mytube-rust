@@ -1,0 +1,16 @@
+{# Pagination links for a paginator value, mirroring Laravel's
+   `$paginator->links()` output (the Rust paginator serializes `links` as
+   an array of {url, label, page, active}). #}
+{% macro pagination(page) %}
+{% if page.last_page > 1 %}
+<nav class="flex justify-center gap-1 mt-4" aria-label="Pagination">
+    {% for link in page.links %}
+        {% if link.url %}
+            <a href="{{ link.url }}" {% if link.active %}aria-current="page"{% endif %} class="px-3 py-2 rounded-md text-sm font-medium {% if link.active %}text-white bg-primary-600{% else %}text-slate-700 hover:text-slate-900 dark:text-neutral-300 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-neutral-700{% endif %}">{{ link.label | safe }}</a>
+        {% else %}
+            <span class="px-3 py-2 rounded-md text-sm font-medium text-slate-400 dark:text-neutral-600">{{ link.label | safe }}</span>
+        {% endif %}
+    {% endfor %}
+</nav>
+{% endif %}
+{% endmacro %}

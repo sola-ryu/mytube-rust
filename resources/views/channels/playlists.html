@@ -1,0 +1,19 @@
+{% extends "layouts.app" %}
+{% from "components.playlist-link" import playlist_link %}
+
+{% block content %}
+{% with tab = "playlists" %}
+    {% include "channels.header" %}
+{% endwith %}
+<div class="container">
+    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-4 lg:gap-6 mb-5 lg:mb-8 xl:mb-12">
+        {% for playlist in playlists %}
+            {{ playlist_link(playlist) }}
+        {% else %}
+            <div class="text-slate-400 dark:text-neutral-600 py-6 col-span-full">
+                No available playlists
+            </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

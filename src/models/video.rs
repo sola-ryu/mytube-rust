@@ -36,13 +36,13 @@ pub struct Video {
     #[belongs_to_many(
         table = "playlist_items",
         foreign_join_key = "video_id",
-        related_join_key = "playlist_id",
+        related_join_key = "playlist_id"
     )]
     pub playlists: BelongsToMany<Playlist>,
     #[belongs_to_many(
         table = "user_favorite_videos",
         foreign_join_key = "video_id",
-        related_join_key = "user_id",
+        related_join_key = "user_id"
     )]
     pub favorite_users: BelongsToMany<User>,
 }
@@ -61,16 +61,16 @@ impl Video {
 /// `Source` implementations (`App\Sources\{YouTube,Twitch,Twitter,
 /// Floatplane}Source::videoLink`). Unknown types have no link.
 pub fn source_link(source_type: &str, uuid: &str, channel: &Channel) -> Option<String> {
+    video_source_link_for(source_type, uuid, channel.custom_url.as_deref())
+}
+
+/// Same as [`source_link`], from plain fields, so templates can compute it
+/// from a serialized video value (only a Twitter link needs the channel).
+pub fn video_source_link_for(source_type: &str, uuid: &str, channel_custom_url: Option<&str>) -> Option<String> {
     match source_type {
         "youtube" => Some(format!("https://www.youtube.com/watch?v={uuid}")),
-        "twitch" => Some(format!(
-            "https://www.twitch.tv/videos/{}",
-            uuid.trim_start_matches('v')
-        )),
-        "twitter" => channel
-            .custom_url
-            .as_ref()
-            .map(|custom_url| format!("https://twitter.com/{custom_url}/status/{uuid}")),
+        "twitch" => Some(format!("https://www.twitch.tv/videos/{}", uuid.trim_start_matches('v'))),
+        "twitter" => channel_custom_url.map(|custom_url| format!("https://twitter.com/{custom_url}/status/{uuid}")),
         "floatplane" => Some(format!("https://www.floatplane.com/post/{uuid}")),
         _ => None,
     }
@@ -110,9 +110,7 @@ impl VideoFactory {
             title: fake.sentence(),
             description: fake.paragraph(),
             source_type: "youtube",
-            source_visibility: fake
-                .pick(&["public", "public", "unlisted", "private"])
-                .to_string(),
+            source_visibility: fake.pick(&["public", "public", "unlisted", "private"]).to_string(),
             thumbnail_url: format!("https://picsum.photos/seed/{uuid}/640/480"),
             poster_url: format!("https://picsum.photos/seed/{uuid}/1280/720"),
             published_at: laravel::now(),

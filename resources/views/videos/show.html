@@ -1,0 +1,95 @@
+{% extends "layouts.app" %}
+{% from "components.source-icon" import source_icon %}
+{% from "components.favorite-toggle" import favorite_toggle %}
+{% from "components.playlist-link" import playlist_link %}
+{% from "components.video-playlist-item" import video_playlist_item %}
+
+{% block content %}
+<div class="container">
+    {% if video.files | length %}
+        <video class="w-full aspect-video mb-4 lg:mb-6" controls poster="{{ video.poster_url or "/placeholder-video.svg" }}">
+            {% for file in files %}
+                {% if file.url %}<source src="{{ file.url }}" type="{{ file.mime_type }}">{% endif %}
+            {% endfor %}
+        </video>
+    {% elif embed_html is defined %}
+        {{ embed_html }}
+    {% endif %}
+    <header class="sm:flex items-start mb-3 md:mb-4 lg:mb-6">
+        <div class="mb-4 sm:mb-0">
+            <div class="mb-4">
+                <h1 class="text-2xl font-medium text-slate-600 dark:text-neutral-400">
+                    {{ video.title }}
+                </h1>
+                <div class="text-sm text-slate-400 dark:text-neutral-500" title="{{ video.published_at }}">
+                    {{ video.published_at|date("%A, %B %-d, %Y %-I:%M %p") }}
+                </div>
+            </div>
+            <p class="text-lg">
+                <a class="inline-flex items-center gap-2 text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300" href="{{ route("channels::videos", video.channel.uuid) }}">
+                    <img class="h-6 w-6 rounded-full" src="{{ video.channel.image_url or "/placeholder-channel.svg" }}" alt="{{ video.channel.title }}">
+                    {{ video.channel.title }}
+                </a>
+            </p>
+        </div>
+        <div class="sm:ml-auto flex items-center gap-2">
+            {% set video_link_url = video_source_link(video) %}
+            {% if video_link_url %}
+                <a href="{{ video_link_url }}"
+                    class="btn btn-secondary p-2 rounded-full tooltip-right sm:tooltip-left"
+                    aria-label="Watch on {{ source_name(video.source_type) }}"
+                    data-tooltip>
+                    {{ source_icon(video.source_type, "h-5 w-5") }}
+                </a>
+            {% endif %}
+            {% if user %}
+                {{ favorite_toggle(video.uuid, "video", is_favorite) }}
+            {% endif %}
+            {% if video.files | length %}
+                <div id="app-download">
+                    <download-menu :files='{{ files | tojson }}'></download-menu>
+                </div>
+            {% endif %}
+        </div>
+    </header>
+    <div class="sm:flex justify-between gap-4">
+        <div class="mb-4">
+            <pre class="text-slate-600 dark:text-neutral-400 whitespace-pre-wrap break-words font-sans">{{ description_html }}</pre>
+        </div>
+        <div class="shrink-0 sm:w-72 md:w-80">
+            {% if playlist %}
+                <div class="text-lg mb-3 truncate text-slate-600 dark:text-neutral-400">
+                    <a href="{{ route("playlists::show", playlist.uuid) }}">{{ playlist.title }}</a>
+                </div>
+                <div class="shadow-sm overflow-hidden sm:rounded-md">
+                    <ul class="bg-white dark:bg-neutral-800 h-96 overflow-y-scroll">
+                        {% for item in playlist.items %}
+                            <li>
+                                {{ video_playlist_item(item.video, playlist, item.video_id == video.id) }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% elif playlists | length %}
+                <div class="text-xl mb-3">
+                    Related playlists
+                </div>
+                {% for card in playlists %}
+                    {{ playlist_link(card) }}
+                {% endfor %}
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block head %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const item = document.querySelector('.current-playlist-item');
+    if (!item) return;
+    const list = item.closest('ul');
+    list.scrollTop = item.offsetTop - list.offsetTop;
+});
+</script>
+{% endblock %}

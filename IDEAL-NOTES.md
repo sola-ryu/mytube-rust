@@ -339,9 +339,34 @@ not repeating. Focus: import, browse, watch — what MyTube *is* now.
   video/channel page it concerns, and give the home page a small
   recently-imported activity strip.
 
+## Phase 1 record (2026-12-02)
+
+- **`formats` is stripped at import** (Alan's decision, closes the Phase 0
+  open item): `metadata::strip_metadata` removes `automatic_captions` and
+  `formats` from the raw JSON before it is stored. Both are re-derivable
+  from the sidecar `.info.json` if ever needed, and format URLs go stale
+  anyway. Derived columns (title, duration, width/height, thumbnail) are
+  computed *before* stripping, so nothing is lost. Verified by the
+  stripping tests in `tests/import_metadata.rs` against Alan's real
+  fixtures (7 and 9 `formats` entries removed).
+- **No SQLite lock-in**: portable types/SQL only. The JSON column is
+  stored as text and parsed in Rust; no SQLite-only functions anywhere.
+  The `database-postgres` / `database-mysql` features are NOT enabled —
+  Postgres/MySQL remain possible later by flipping the feature.
+- **`ImportError` gained a `subject` column** (URL or filesystem path that
+  failed) beyond the drafted schema — needed for `--retry` and the admin
+  display. Errors upsert by `(source_type, subject)`.
+- **Search flip** (item 10): models carry `#[model(searchable)]` and
+  `#[search]` marks, but no searchable model existed at Phase 0; the flip
+  on the ideal schema is a Phase 1 gate item — the `search` feature is
+  enabled and `database` is the default engine, same as the spike.
+- **ffprobe** is a best-effort fallback only (sidecar data wins); the
+  engine never hard-requires it.
+
 ## Open items for Phase 1
 
-- `formats` in stored `.info.json`: keep or strip (spike D).
+- ~~`formats` in stored `.info.json`: keep or strip (spike D).~~ **Decided
+  Phase 1: strip** (see Phase 1 record above).
 - Twitter / Floatplane live fetch: verify against Alan's real archive URLs
   (spike A — extractors exist, untested live).
 - `--download-archive` on the download job: use it as a second idempotency

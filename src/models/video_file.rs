@@ -39,7 +39,7 @@ impl VideoFile {
 /// Public URL for a file path under the prefix mappings. The free function
 /// exists so the import engine can map a sidecar thumbnail path without
 /// constructing a `VideoFile` first.
-pub fn video_file_url(path: &str, config: &Section<MyTube>) -> Option<String> {
+pub fn video_file_url(path: &str, config: &MyTube) -> Option<String> {
     if path.is_empty() {
         return None;
     }

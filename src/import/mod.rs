@@ -18,8 +18,6 @@ pub mod ytdlp;
 
 use std::path::PathBuf;
 
-use laravel::config::Section;
-
 use crate::config::mytube::MyTube;
 use crate::import::source::SourceRegistry;
 
@@ -28,7 +26,7 @@ use crate::import::source::SourceRegistry;
 /// The yt-dlp binary comes from `YTDL_PATH`; the test source reads
 /// fixtures from `MYTUBE_TEST_FIXTURES_DIR`, defaulting to
 /// `tests/fixtures` under the working directory.
-pub fn registry(config: &Section<MyTube>) -> SourceRegistry {
+pub fn registry(config: &MyTube) -> SourceRegistry {
     let fixtures_dir = std::env::var("MYTUBE_TEST_FIXTURES_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("tests/fixtures"));

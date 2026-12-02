@@ -310,10 +310,10 @@ pub fn published_at_from_json(json: &Value) -> Option<Timestamp> {
         }
     }
     for key in ["upload_date", "release_date"] {
-        if let Some(date) = json.get(key).and_then(Value::as_str) {
-            if let Some(ts) = timestamp_from_yyyymmdd(date) {
-                return Some(ts);
-            }
+        if let Some(date) = json.get(key).and_then(Value::as_str)
+            && let Some(ts) = timestamp_from_yyyymmdd(date)
+        {
+            return Some(ts);
         }
     }
     None
@@ -333,10 +333,10 @@ pub fn timestamp_from_yyyymmdd(date: &str) -> Option<Timestamp> {
 /// entry in the `thumbnails` list (ties keep the first, i.e. the highest
 /// resolution yt-dlp listed last wins only when strictly wider).
 pub fn thumbnail_from_json(json: &Value) -> Option<String> {
-    if let Some(url) = json.get("thumbnail").and_then(Value::as_str) {
-        if !url.is_empty() {
-            return Some(url.to_string());
-        }
+    if let Some(url) = json.get("thumbnail").and_then(Value::as_str)
+        && !url.is_empty()
+    {
+        return Some(url.to_string());
     }
     let mut best: Option<(&str, i64)> = None;
     if let Some(thumbnails) = json.get("thumbnails").and_then(Value::as_array) {

@@ -189,8 +189,8 @@ pub async fn import_filesystem(
 #[command("import:sources")]
 pub async fn import_sources(console: &mut Console, config: Section<MyTube>) {
     let registry = crate::import::registry(&config);
-    for (source_type, display_name) in registry.list() {
-        console.line(format!("{} ({})", source_type.display_name(), display_name));
+    for (_source_type, display_name) in registry.list() {
+        console.line(display_name);
     }
     let ytdlp = YtDlpSource::new(config.ytdl_path.clone());
     match ytdlp.version().await {

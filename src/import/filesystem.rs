@@ -90,21 +90,23 @@ pub fn match_filename(filename: &str, source_type: SourceType) -> Option<String>
 }
 
 fn match_youtube_filename(filename: &str) -> Option<String> {
-    // Strip the extension first.
-    let stem = filename.rsplit_once('.').map(|(s, _)| s)?;
+    // Only video files: the extension must be one of the video extensions.
+    let (stem, ext) = filename.rsplit_once('.')?;
+    if !VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
+        return None;
+    }
     // ` [ID]` form.
-    if let Some(bracketed) = stem.strip_suffix(']') {
-        if let Some((_, id)) = bracketed.rsplit_once('[') {
-            if is_video_id(id) {
-                return Some(id.to_string());
-            }
-        }
+    if let Some(bracketed) = stem.strip_suffix(']')
+        && let Some((_, id)) = bracketed.rsplit_once('[')
+        && is_video_id(id)
+    {
+        return Some(id.to_string());
     }
     // `-ID` form: the id is the last `-`-separated segment.
-    if let Some((_, id)) = stem.rsplit_once('-') {
-        if is_video_id(id) {
-            return Some(id.to_string());
-        }
+    if let Some((_, id)) = stem.rsplit_once('-')
+        && is_video_id(id)
+    {
+        return Some(id.to_string());
     }
     None
 }

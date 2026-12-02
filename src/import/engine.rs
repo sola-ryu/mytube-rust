@@ -12,7 +12,6 @@
 
 use std::path::Path;
 
-use laravel::config::Section;
 use laravel::model::{create, update};
 use serde_json::Value;
 
@@ -329,7 +328,7 @@ pub async fn sync_playlist_items(
 pub async fn import_video_file(
     mut video: Video,
     scanned: &ScannedFile,
-    config: &Section<MyTube>,
+    config: &MyTube,
 ) -> laravel::Result<(VideoFile, Video)> {
     let sidecar: Option<Value> = match &scanned.info_json {
         Some(path) => std::fs::read_to_string(path)
@@ -371,7 +370,7 @@ pub async fn import_video_file(
         .as_ref()
         .and_then(|image_path| video_file_url(&image_path.to_string_lossy(), config));
     if thumbnail_url.is_none() {
-        thumbnail_url = sidecar.as_ref().and_then(|json| metadata::thumbnail_from_json(json));
+        thumbnail_url = sidecar.as_ref().and_then(metadata::thumbnail_from_json);
     }
 
     let file = VideoFile::update_or_create(
@@ -389,14 +388,14 @@ pub async fn import_video_file(
     )
     .await?;
 
-    if let Some(thumbnail_url) = thumbnail_url {
-        if video.thumbnail_url.as_deref() != Some(thumbnail_url.as_str()) {
-            update!(video {
-                thumbnail_url: Some(thumbnail_url.clone()),
-                poster_url: Some(thumbnail_url),
-            })
-            .await?;
-        }
+    if let Some(thumbnail_url) = thumbnail_url
+        && video.thumbnail_url.as_deref() != Some(thumbnail_url.as_str())
+    {
+        update!(video {
+            thumbnail_url: Some(thumbnail_url.clone()),
+            poster_url: Some(thumbnail_url),
+        })
+        .await?;
     }
     Ok((file, video))
 }
@@ -599,7 +598,7 @@ pub async fn import_channel_url(
 pub async fn import_filesystem(
     dir: &Path,
     options: &FilesystemOptions,
-    config: &Section<MyTube>,
+    config: &MyTube,
 ) -> laravel::Result<ImportOutcome> {
     let mut outcome = ImportOutcome::default();
     let scanned = filesystem::scan_directory(dir, &options.exclude, options.source);
@@ -630,7 +629,7 @@ pub async fn import_filesystem(
 
 /// Import one scanned file: sidecar metadata wins, else a bare video row
 /// (title from the id, no channel) plus the file link.
-async fn import_filesystem_file(scanned: ScannedFile, config: &Section<MyTube>) -> laravel::Result<Video> {
+async fn import_filesystem_file(scanned: ScannedFile, config: &MyTube) -> laravel::Result<Video> {
     let sidecar: Option<Value> = match &scanned.info_json {
         Some(path) => {
             let text = std::fs::read_to_string(path)?;

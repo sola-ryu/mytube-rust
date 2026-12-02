@@ -32,27 +32,34 @@ impl VideoFile {
     /// matching prefix has no URL (`None`) instead of the PHP
     /// `/storage/videos/{sha1...}` path.
     pub fn url(&self, config: &Section<MyTube>) -> Option<String> {
-        if self.path.is_empty() {
-            return None;
-        }
-        let path = self.path.replace('\\', "/");
-        for (filesystem_prefix, url_prefix) in config
-            .video_file_filesystem_prefixes
-            .iter()
-            .zip(config.video_file_url_prefixes.iter())
-        {
-            let filesystem_prefix = filesystem_prefix.trim_end_matches('/');
-            if filesystem_prefix.is_empty() {
-                continue;
-            }
-            if let Some(relative) = path.strip_prefix(filesystem_prefix) {
-                let relative = relative.trim_start_matches('/');
-                let url_prefix = url_prefix.trim_end_matches('/');
-                return Some(format!("{url_prefix}/{relative}"));
-            }
-        }
-        None
+        video_file_url(&self.path, config)
     }
+}
+
+/// Public URL for a file path under the prefix mappings. The free function
+/// exists so the import engine can map a sidecar thumbnail path without
+/// constructing a `VideoFile` first.
+pub fn video_file_url(path: &str, config: &Section<MyTube>) -> Option<String> {
+    if path.is_empty() {
+        return None;
+    }
+    let path = path.replace('\\', "/");
+    for (filesystem_prefix, url_prefix) in config
+        .video_file_filesystem_prefixes
+        .iter()
+        .zip(config.video_file_url_prefixes.iter())
+    {
+        let filesystem_prefix = filesystem_prefix.trim_end_matches('/');
+        if filesystem_prefix.is_empty() {
+            continue;
+        }
+        if let Some(relative) = path.strip_prefix(filesystem_prefix) {
+            let relative = relative.trim_start_matches('/');
+            let url_prefix = url_prefix.trim_end_matches('/');
+            return Some(format!("{url_prefix}/{relative}"));
+        }
+    }
+    None
 }
 
 #[factory(VideoFile)]

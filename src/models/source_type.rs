@@ -44,39 +44,31 @@ impl SourceType {
                 "https://www.twitch.tv/videos/{}",
                 external_id.trim_start_matches('v')
             )),
-            SourceType::Twitter => channel_custom_url
-                .map(|custom_url| format!("https://twitter.com/{custom_url}/status/{external_id}")),
-            SourceType::Floatplane => {
-                Some(format!("https://www.floatplane.com/post/{external_id}"))
+            SourceType::Twitter => {
+                channel_custom_url.map(|custom_url| format!("https://twitter.com/{custom_url}/status/{external_id}"))
             }
+            SourceType::Floatplane => Some(format!("https://www.floatplane.com/post/{external_id}")),
         }
     }
 
     /// Public URL of a channel on its source platform.
-    pub fn channel_link(
-        self,
-        external_id: &str,
-        custom_url: Option<&str>,
-        username: Option<&str>,
-    ) -> Option<String> {
+    pub fn channel_link(self, external_id: &str, custom_url: Option<&str>, username: Option<&str>) -> Option<String> {
         match self {
             SourceType::Youtube => Some(match username {
                 Some(username) => format!("https://www.youtube.com/@{username}"),
                 None => format!("https://www.youtube.com/channel/{external_id}"),
             }),
-            SourceType::Twitch => {
-                custom_url.map(|custom_url| format!("https://www.twitch.tv/{custom_url}"))
+            SourceType::Twitch => custom_url.map(|custom_url| format!("https://www.twitch.tv/{custom_url}")),
+            SourceType::Twitter => custom_url.map(|custom_url| format!("https://twitter.com/{custom_url}")),
+            SourceType::Floatplane => {
+                custom_url.map(|custom_url| format!("https://www.floatplane.com/channel/{custom_url}"))
             }
-            SourceType::Twitter => {
-                custom_url.map(|custom_url| format!("https://twitter.com/{custom_url}"))
-            }
-            SourceType::Floatplane => custom_url
-                .map(|custom_url| format!("https://www.floatplane.com/channel/{custom_url}")),
         }
     }
 }
 
-/// What kind of thing a URL points at, as detected from the URL itself.
+/// What a source recognized a URL as. Carries the original URL: the engine
+/// passes it back to the source's `fetch_*` method.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DetectedUrl {
     Video(String),
@@ -85,9 +77,91 @@ pub enum DetectedUrl {
 }
 
 impl DetectedUrl {
-    pub fn external_id(&self) -> &str {
+    pub fn url(&self) -> &str {
         match self {
-            DetectedUrl::Video(id) | DetectedUrl::Playlist(id) | DetectedUrl::Channel(id) => id,
+            DetectedUrl::Video(url) | DetectedUrl::Playlist(url) | DetectedUrl::Channel(url) => url,
         }
     }
+}
+
+/// Recognize a YouTube URL, mirroring PHP's `YouTube::matchUrl` plus the
+/// channel/playlist URL shapes the engine needs.
+///
+/// - video: `youtube.com/watch?v=<id>`, `youtu.be/<id>`,
+///   `youtube.com/shorts/<id>`, `youtube.com/embed/<id>`
+/// - playlist: `youtube.com/playlist?list=<id>` (a watch URL with
+///   `&list=` still detects as the video, not the playlist)
+/// - channel: `youtube.com/channel/<id>`, `youtube.com/@<handle>`,
+///   `youtube.com/c/<name>`, `youtube.com/user/<name>`
+pub fn detect_youtube_url(url: &str) -> Option<DetectedUrl> {
+    let url_lower = url.to_ascii_lowercase();
+    let is_youtube = url_lower.contains("youtube.com") || url_lower.contains("youtu.be");
+    if !is_youtube {
+        return None;
+    }
+
+    // Playlist pages first: a watch URL with &list= is still a video.
+    if url_lower.contains("youtube.com/playlist") {
+        if query_param(&url_lower, "list").is_some() {
+            return Some(DetectedUrl::Playlist(url.to_string()));
+        }
+        return None;
+    }
+
+    // Channel pages: /channel/<id>, /@<handle>, /c/<name>, /user/<name>.
+    let channel_prefixes = [
+        "youtube.com/channel/",
+        "youtube.com/@",
+        "youtube.com/c/",
+        "youtube.com/user/",
+    ];
+    if channel_prefixes.iter().any(|prefix| url_lower.contains(prefix)) {
+        return Some(DetectedUrl::Channel(url.to_string()));
+    }
+
+    // Video: watch?v=, youtu.be/<id>, /shorts/<id>, /embed/<id>.
+    if url_lower.contains("youtu.be/") {
+        let id = url_lower
+            .split("youtu.be/")
+            .nth(1)?
+            .split(['?', '#', '/'])
+            .next()
+            .filter(|s| !s.is_empty())?;
+        if is_valid_video_id(id) {
+            return Some(DetectedUrl::Video(url.to_string()));
+        }
+        return None;
+    }
+    if let Some(id) = query_param(&url_lower, "v") {
+        if is_valid_video_id(&id) {
+            return Some(DetectedUrl::Video(url.to_string()));
+        }
+        return None;
+    }
+    for marker in ["/shorts/", "/embed/"] {
+        if let Some(rest) = url_lower.split(marker).nth(1) {
+            let id = rest.split(['?', '#', '/']).next().unwrap_or("");
+            if is_valid_video_id(id) {
+                return Some(DetectedUrl::Video(url.to_string()));
+            }
+        }
+    }
+    None
+}
+
+/// A YouTube video id is 11 chars of `[A-Za-z0-9_-]` (PHP's match regex).
+fn is_valid_video_id(id: &str) -> bool {
+    id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The value of a `?key=value` query parameter, lowercased.
+fn query_param(url_lower: &str, key: &str) -> Option<String> {
+    let query = url_lower.split('?').nth(1)?;
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=')?;
+        if k == key && !v.is_empty() {
+            return Some(v.split('#').next().unwrap_or("").to_string());
+        }
+    }
+    None
 }

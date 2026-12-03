@@ -49,12 +49,8 @@ impl Playlist {
     /// `Source::playlistLink`). Twitter/Floatplane have none.
     pub fn source_link(&self) -> Option<String> {
         match self.source_type {
-            SourceType::Youtube => {
-                Some(format!("https://www.youtube.com/playlist?list={}", self.external_id))
-            }
-            SourceType::Twitch => {
-                Some(format!("https://www.twitch.tv/collections/{}", self.external_id))
-            }
+            SourceType::Youtube => Some(format!("https://www.youtube.com/playlist?list={}", self.external_id)),
+            SourceType::Twitch => Some(format!("https://www.twitch.tv/collections/{}", self.external_id)),
             _ => None,
         }
     }

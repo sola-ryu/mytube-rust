@@ -1,2 +1,9 @@
+pub mod auth;
+pub mod channels;
+pub mod favorites;
+pub mod home;
+pub mod meta;
+pub mod playlists;
+pub mod stream;
 pub mod support;
-pub mod welcome;
+pub mod videos;

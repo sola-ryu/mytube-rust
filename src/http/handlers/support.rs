@@ -224,7 +224,13 @@ pub async fn is_favorite(request: &Request, kind: &str, uuid: Uuid) -> laravel::
         return Ok(false);
     };
     let count = match kind {
-        "video" => user.favorite_videos().query().filter(Video::uuid.eq(uuid)).count().await?,
+        "video" => {
+            user.favorite_videos()
+                .query()
+                .filter(Video::uuid.eq(uuid))
+                .count()
+                .await?
+        }
         "playlist" => {
             user.favorite_playlists()
                 .query()

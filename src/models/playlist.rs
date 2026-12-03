@@ -9,6 +9,7 @@ use crate::models::{Channel, PlaylistItem, SourceType, User, Video};
 pub struct Playlist {
     #[key]
     pub uuid: Uuid,
+    #[search(filterable)]
     pub channel_id: Option<Uuid>,
     #[default]
     pub source_type: SourceType,
@@ -18,6 +19,7 @@ pub struct Playlist {
     #[search]
     pub description: String,
     pub metadata: Option<serde_json::Value>,
+    #[search(sortable)]
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

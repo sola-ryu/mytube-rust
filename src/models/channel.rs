@@ -19,6 +19,7 @@ pub struct Channel {
     pub custom_url: Option<String>,
     pub country: Option<String>,
     pub thumbnail_url: Option<String>,
+    #[search(sortable)]
     pub published_at: Option<Timestamp>,
     pub metadata: Option<serde_json::Value>,
     pub created_at: Timestamp,

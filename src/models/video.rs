@@ -19,6 +19,7 @@ pub enum Visibility {
 pub struct Video {
     #[key]
     pub uuid: Uuid,
+    #[search(filterable)]
     pub channel_id: Option<Uuid>,
     #[default]
     pub source_type: SourceType,

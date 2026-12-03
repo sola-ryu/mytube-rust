@@ -4,10 +4,7 @@ import { mount, type Component } from 'svelte';
 
 void createInertiaApp({
     resolve: (name) => {
-        const pages = import.meta.glob<{ default: Component }>(
-            './pages/**/*.svelte',
-            { eager: true },
-        );
+        const pages = import.meta.glob<{ default: Component }>('./pages/**/*.svelte', { eager: true });
         const page = pages[`./pages/${name}.svelte`];
         if (!page) throw new Error(`Unknown page: ${name}`);
         return page;

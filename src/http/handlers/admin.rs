@@ -20,7 +20,7 @@ use crate::import::{self, engine};
 use crate::jobs::{DownloadVideo, ProcessChannelImport, ProcessPlaylistImport};
 use crate::models::{
     Channel, DetectedUrl, ImportError, ImportRun, ImportRunKind, ImportRunStatus, Playlist, SourceType, User, Video,
-    VideoFile, detect_youtube_url, youtube_video_id,
+    VideoFile, detect_twitch_url, detect_youtube_url, twitch_video_id, youtube_video_id,
 };
 
 /// The admin dashboard: archive counts, the import forms' data (recent
@@ -327,12 +327,11 @@ async fn is_stale(run: &ImportRun) -> laravel::Result<bool> {
         return Ok(false);
     }
     if run.kind == ImportRunKind::Download
-        && run.source_type == Some(SourceType::Youtube)
-        && let Some(DetectedUrl::Video(_)) = detect_youtube_url(&run.subject)
-        && let Some(id) = youtube_video_id(&run.subject)
+        && let Some(source_type) = run.source_type
+        && let Some(id) = download_video_id(source_type, &run.subject)
     {
         let exists = Video::query()
-            .filter(Video::source_type.eq(SourceType::Youtube) & Video::external_id.eq(&id))
+            .filter(Video::source_type.eq(source_type) & Video::external_id.eq(&id))
             .first()
             .await?
             .is_some();
@@ -341,6 +340,21 @@ async fn is_stale(run: &ImportRun) -> laravel::Result<bool> {
         }
     }
     Ok(run.created_at < (laravel::now() - 1.hours()).into())
+}
+
+/// The canonical video id for a download run's subject URL, per its
+/// source — the id the video row was imported under. `None` when the
+/// subject is not a video URL for that source.
+fn download_video_id(source_type: SourceType, subject: &str) -> Option<String> {
+    match source_type {
+        SourceType::Youtube => matches!(detect_youtube_url(subject), Some(DetectedUrl::Video(_)))
+            .then(|| youtube_video_id(subject))
+            .flatten(),
+        SourceType::Twitch => matches!(detect_twitch_url(subject), Some(DetectedUrl::Video(_)))
+            .then(|| twitch_video_id(subject))
+            .flatten(),
+        _ => None,
+    }
 }
 
 /// Delete every stale `Pending` run.
@@ -405,20 +419,17 @@ pub async fn retry_run(import_run: ImportRun, config: Section<MyTube>) -> larave
 }
 
 /// The video a download run belongs to, resolved from its subject URL.
-/// `None` when the subject is not a YouTube video URL or the video is
-/// gone — either way there is nothing to re-download.
+/// `None` when the subject is not a video URL for the run's source or
+/// the video is gone — either way there is nothing to re-download.
 async fn download_run_video(run: &ImportRun) -> laravel::Result<Option<Video>> {
-    if run.source_type != Some(SourceType::Youtube) {
-        return Ok(None);
-    }
-    let Some(DetectedUrl::Video(_)) = detect_youtube_url(&run.subject) else {
+    let Some(source_type) = run.source_type else {
         return Ok(None);
     };
-    let Some(id) = youtube_video_id(&run.subject) else {
+    let Some(id) = download_video_id(source_type, &run.subject) else {
         return Ok(None);
     };
     Video::query()
-        .filter(Video::source_type.eq(SourceType::Youtube) & Video::external_id.eq(&id))
+        .filter(Video::source_type.eq(source_type) & Video::external_id.eq(&id))
         .first()
         .await
 }

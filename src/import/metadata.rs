@@ -63,6 +63,13 @@ pub struct PlaylistMeta {
     pub raw: Value,
 }
 
+/// Suffix yt-dlp puts on a Twitch channel's videos-listing title
+/// (`"<login> - All Videos sorted by Date"`). Only that listing produces
+/// it — a YouTube channel title never ends this way — so it is a safe
+/// marker for the Twitch channel-videos shape in [`parse_channel`] and
+/// the engine's Twitch channel fallback.
+pub const TWITCH_VIDEOS_LISTING_SUFFIX: &str = " - All Videos sorted by Date";
+
 /// Remove the bulky re-derivable fields from a yt-dlp JSON object, in place.
 ///
 /// `automatic_captions` is ~75% of a typical sidecar; `formats` carries
@@ -170,6 +177,12 @@ pub fn parse_video(json: &Value) -> Result<VideoMeta, String> {
 /// Channel ids: `channel_id` first, then `id` (the flat-playlist channel
 /// object uses `id` for the channel id). Title falls back through
 /// `channel` / `title` / `uploader` to `"Unknown Channel"`, mirroring PHP.
+///
+/// Twitch: a channel's videos page arrives as a playlist titled
+/// `"<login> - All Videos sorted by Date"` with `id` = the login — the
+/// listing title is not the channel's title, so it is replaced by the
+/// login, and the login becomes the `custom_url` (PHP keys Twitch
+/// channels by login, and `channel_link` builds `twitch.tv/<login>`).
 pub fn parse_channel(json: &Value) -> Result<ChannelMeta, String> {
     let external_id = json
         .get("channel_id")
@@ -179,7 +192,7 @@ pub fn parse_channel(json: &Value) -> Result<ChannelMeta, String> {
         .ok_or_else(|| "channel JSON has no id".to_string())?
         .to_string();
 
-    let title = json
+    let mut title = json
         .get("channel")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
@@ -188,13 +201,23 @@ pub fn parse_channel(json: &Value) -> Result<ChannelMeta, String> {
         .map(str::to_string)
         .unwrap_or_else(|| "Unknown Channel".to_string());
 
+    // A Twitch channel-videos listing: the title is the listing's, not
+    // the channel's — use the login (the `id`) instead.
+    let is_twitch_listing = title.ends_with(TWITCH_VIDEOS_LISTING_SUFFIX);
+    if is_twitch_listing {
+        title = external_id.clone();
+    }
+
     let description = json
         .get("description")
         .and_then(Value::as_str)
         .map(str::to_string)
         .unwrap_or_default();
 
-    let custom_url = custom_url_from_json(json);
+    let mut custom_url = custom_url_from_json(json);
+    if custom_url.is_none() && is_twitch_listing {
+        custom_url = Some(external_id.clone());
+    }
     let country = json
         .get("country")
         .and_then(Value::as_str)

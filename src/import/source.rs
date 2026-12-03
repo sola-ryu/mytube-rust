@@ -2,9 +2,10 @@
 //! any video source. The engine only knows this trait, so a second source
 //! plugs in without touching the engine.
 //!
-//! v1 ships two implementations: [`YtDlpSource`] (the only real source,
-//! YouTube-only) and [`TestSource`] (replays fixture JSON through the same
-//! trait, for tests and for proving the interface works).
+//! v1 ships three implementations: [`YtDlpSource`] twice — once per
+//! platform it serves (YouTube, Twitch) — and [`TestSource`] (replays
+//! fixture JSON through the same trait, for tests and for proving the
+//! interface works).
 
 use std::path::PathBuf;
 
@@ -82,10 +83,18 @@ impl SourceRegistry {
 
     /// Build the default registry: yt-dlp (real) plus the test source
     /// (fixture replay). The test source only answers `test://` URLs, so it
-    /// is harmless in production.
+    /// is harmless in production. yt-dlp serves two platforms from one
+    /// binary, one registry instance per type.
     pub fn default_with(ytdl_path: String, fixtures_dir: PathBuf) -> Self {
         Self::new(vec![
-            Box::new(crate::import::ytdlp::YtDlpSource::new(ytdl_path)),
+            Box::new(crate::import::ytdlp::YtDlpSource::for_source(
+                ytdl_path.clone(),
+                SourceType::Youtube,
+            )),
+            Box::new(crate::import::ytdlp::YtDlpSource::for_source(
+                ytdl_path,
+                SourceType::Twitch,
+            )),
             Box::new(crate::import::test_source::TestSource::new(fixtures_dir)),
         ])
     }

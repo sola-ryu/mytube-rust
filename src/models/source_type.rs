@@ -149,9 +149,73 @@ pub fn detect_youtube_url(url: &str) -> Option<DetectedUrl> {
     None
 }
 
-/// A YouTube video id is 11 chars of `[A-Za-z0-9_-]` (PHP's match regex).
+/// Recognize a Twitch URL, mirroring PHP's Twitch matchUrl shapes:
+///
+/// - video: `twitch.tv/videos/<digits>` (canonical id `v<digits>`,
+///   PHP's `Str::start($id, 'v')`)
+/// - channel: `twitch.tv/<login>` — a single path segment; the
+///   `/videos` suffix is the channel's videos listing, also a channel.
+///
+/// Collections (`twitch.tv/collections/<id>`) are NOT detected in v1:
+/// no live collection was available to verify yt-dlp's output shape
+/// against (Phase 5), so a pasted collections URL is an unsupported URL
+/// rather than a half-verified import.
+pub fn detect_twitch_url(url: &str) -> Option<DetectedUrl> {
+    let url_lower = url.to_ascii_lowercase();
+    let (host, rest) = url_lower.split_once("twitch.tv/")?;
+    // Only twitch.tv itself (with or without www) — not clips.twitch.tv
+    // or any other subdomain.
+    if !(host.is_empty() || host.ends_with("://") || host.ends_with("://www.") || host == "www.") {
+        return None;
+    }
+    // The path, without query/fragment, split into segments.
+    let path = rest.split(['?', '#']).next().unwrap_or("");
+    let segments: Vec<&str> = path
+        .trim_end_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    // Video: /videos/<digits>.
+    if segments.len() == 2 && segments[0] == "videos" {
+        let id = segments[1];
+        if id.len() >= 9 && id.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(DetectedUrl::Video(url.to_string()));
+        }
+        return None;
+    }
+
+    // Channel: a bare login, or the login's /videos listing. The obvious
+    // site sections are not channels.
+    if segments.len() == 1 || (segments.len() == 2 && segments[1] == "videos") {
+        let login = segments[0];
+        if !matches!(
+            login,
+            "directory" | "search" | "login" | "signup" | "settings" | "videos" | "collections"
+        ) && !login.is_empty()
+            && login.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Some(DetectedUrl::Channel(url.to_string()));
+        }
+    }
+    None
+}
 fn is_valid_video_id(id: &str) -> bool {
     id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The video id from a Twitch VOD URL, canonicalized with the `v`
+/// prefix yt-dlp returns as the video's external id (PHP's
+/// `Str::start($id, 'v')`). `None` for non-VOD Twitch URLs.
+pub fn twitch_video_id(url: &str) -> Option<String> {
+    let DetectedUrl::Video(_) = detect_twitch_url(url)? else {
+        return None;
+    };
+    let url_lower = url.to_ascii_lowercase();
+    let rest = url_lower.split("twitch.tv/").nth(1)?;
+    let path = rest.split(['?', '#']).next().unwrap_or("");
+    let id = path.trim_end_matches('/').split('/').nth(1)?;
+    (id.len() >= 9 && id.bytes().all(|b| b.is_ascii_digit())).then(|| format!("v{id}"))
 }
 
 /// The video id from a YouTube watch/shorts/embed/youtu.be URL, if it

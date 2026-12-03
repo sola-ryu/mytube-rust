@@ -34,14 +34,41 @@ const ENUMERATE_TIMEOUT_SECS: u64 = 600;
 /// yt-dlp's own network socket timeout, passed on every fetch.
 const SOCKET_TIMEOUT: &str = "60";
 
-/// The yt-dlp implementation of [`Source`], YouTube-only in v1.
+/// The yt-dlp implementation of [`Source`]. One instance per source type
+/// the registry serves (YouTube, Twitch): the same binary and fetch
+/// shapes, but each instance only detects its own platform's URLs.
 pub struct YtDlpSource {
     bin: String,
+    source_type: SourceType,
 }
 
 impl YtDlpSource {
     pub fn new(bin: impl Into<String>) -> Self {
-        Self { bin: bin.into() }
+        Self::for_source(bin, SourceType::Youtube)
+    }
+
+    /// Build for a source type: the registry looks sources up by type, so
+    /// each platform gets its own instance of the same binary.
+    pub fn for_source(bin: impl Into<String>, source_type: SourceType) -> Self {
+        Self {
+            bin: bin.into(),
+            source_type,
+        }
+    }
+
+    /// A Twitch channel URL always resolves to its videos listing for
+    /// metadata fetches: a bare `twitch.tv/<login>` returns the live
+    /// stream object while the channel is live, while `<login>/videos`
+    /// returns the channel's videos playlist in both states. The run's
+    /// subject keeps the URL the operator gave; only the fetch is
+    /// normalized.
+    fn twitch_channel_url(url: &str) -> String {
+        let trimmed = url.trim_end_matches('/');
+        if trimmed.to_ascii_lowercase().ends_with("/videos") {
+            trimmed.to_string()
+        } else {
+            format!("{trimmed}/videos")
+        }
     }
 
     /// `yt-dlp --version`, or `None` when the binary is missing/failing.
@@ -121,15 +148,23 @@ impl YtDlpSource {
 
 impl Source for YtDlpSource {
     fn source_type(&self) -> SourceType {
-        SourceType::Youtube
+        self.source_type
     }
 
     fn display_name(&self) -> &'static str {
-        "YouTube (yt-dlp)"
+        match self.source_type {
+            SourceType::Youtube => "YouTube (yt-dlp)",
+            SourceType::Twitch => "Twitch (yt-dlp)",
+            _ => "yt-dlp",
+        }
     }
 
     fn detect(&self, url: &str) -> Option<DetectedUrl> {
-        crate::models::detect_youtube_url(url)
+        match self.source_type {
+            SourceType::Youtube => crate::models::detect_youtube_url(url),
+            SourceType::Twitch => crate::models::detect_twitch_url(url),
+            _ => None,
+        }
     }
 
     fn fetch_video(&self, url: &str) -> Pin<Box<dyn Future<Output = Result<Value, SourceError>> + Send + '_>> {
@@ -144,7 +179,11 @@ impl Source for YtDlpSource {
 
     fn fetch_channel(&self, url: &str) -> Pin<Box<dyn Future<Output = Result<Value, SourceError>> + Send + '_>> {
         let url = url.to_string();
+        let is_twitch = self.source_type == SourceType::Twitch;
         Box::pin(async move {
+            // Twitch channel metadata comes from the videos listing (see
+            // `twitch_channel_url`); YouTube fetches the URL as given.
+            let url = if is_twitch { Self::twitch_channel_url(&url) } else { url };
             let mut args = Self::base_args();
             args.extend(["--dump-single-json", "--flat-playlist", "--playlist-end", "1"]);
             args.push(&url);
@@ -174,7 +213,19 @@ impl Source for YtDlpSource {
 
     fn enumerate(&self, url: &str) -> Pin<Box<dyn Future<Output = Result<Vec<Value>, SourceError>> + Send + '_>> {
         let url = url.to_string();
+        let is_twitch = self.source_type == SourceType::Twitch;
         Box::pin(async move {
+            // A Twitch channel import enumerates the channel URL itself
+            // (no uploads-playlist id exists, unlike YouTube's UU
+            // playlist) — and a bare channel URL enumerates the live
+            // stream while live, so normalize to the videos listing.
+            let url = if is_twitch
+                && crate::models::detect_twitch_url(&url).is_some_and(|d| matches!(d, DetectedUrl::Channel(_)))
+            {
+                Self::twitch_channel_url(&url)
+            } else {
+                url
+            };
             let mut args = Self::base_args();
             args.extend(["--dump-json", "--flat-playlist"]);
             args.push(&url);

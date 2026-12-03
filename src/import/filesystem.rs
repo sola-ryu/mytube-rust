@@ -85,8 +85,37 @@ fn scan_dir_recursive(dir: &Path, exclude: &[String], source_filter: Option<Sour
 pub fn match_filename(filename: &str, source_type: SourceType) -> Option<String> {
     match source_type {
         SourceType::Youtube => match_youtube_filename(filename),
+        SourceType::Twitch => match_twitch_filename(filename),
         _ => None,
     }
+}
+
+/// Twitch VOD ids are `v` + 9-10 digits (PHP's `v?\d{9,10}` in
+/// `TwitchVideo::matchFilename`): `-v<digits>.ext` or ` [v<digits>].ext`.
+fn match_twitch_filename(filename: &str) -> Option<String> {
+    let (stem, ext) = filename.rsplit_once('.')?;
+    if !VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
+        return None;
+    }
+    if let Some(bracketed) = stem.strip_suffix(']')
+        && let Some((_, id)) = bracketed.rsplit_once('[')
+        && is_twitch_video_id(id)
+    {
+        return Some(id.to_string());
+    }
+    if let Some((_, id)) = stem.rsplit_once('-')
+        && is_twitch_video_id(id)
+    {
+        return Some(id.to_string());
+    }
+    None
+}
+
+fn is_twitch_video_id(id: &str) -> bool {
+    let Some(digits) = id.strip_prefix('v') else {
+        return false;
+    };
+    (9..=10).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn match_youtube_filename(filename: &str) -> Option<String> {

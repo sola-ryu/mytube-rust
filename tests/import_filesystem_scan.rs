@@ -40,6 +40,26 @@ fn matches_youtube_filenames() {
     // Non-video extensions never match, even with an id.
     assert!(filesystem::match_filename("video [3U8utWFgIpA].jpg", SourceType::Youtube).is_none());
     // Other sources have no filename pattern yet.
+    assert!(filesystem::match_filename("video [3U8utWFgIpA].mp4", SourceType::Twitter).is_none());
+}
+
+#[test]
+fn matches_twitch_filenames() {
+    assert_eq!(
+        filesystem::match_filename(
+            "2026-12-01 - 100% CHAPTER 3 WILL BE FINISHED. [v2946364783].mp4",
+            SourceType::Twitch
+        )
+        .as_deref(),
+        Some("v2946364783")
+    );
+    assert_eq!(
+        filesystem::match_filename("video-v2946364783.mp4", SourceType::Twitch).as_deref(),
+        Some("v2946364783")
+    );
+    // No `v` prefix, too short, or a YouTube id: no match.
+    assert!(filesystem::match_filename("video [2946364783].mp4", SourceType::Twitch).is_none());
+    assert!(filesystem::match_filename("video [v123].mp4", SourceType::Twitch).is_none());
     assert!(filesystem::match_filename("video [3U8utWFgIpA].mp4", SourceType::Twitch).is_none());
 }
 

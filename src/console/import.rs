@@ -142,7 +142,7 @@ pub async fn import_channel_url(
 pub async fn import_filesystem(
     /// The directory to scan, recursively.
     directory: PathBuf,
-    /// Only import files for this source (`youtube`).
+    /// Only import files for this source (`youtube`, `twitch`).
     #[arg(long)]
     source: Option<String>,
     /// Exclude paths matching these globs (a bare pattern matches anywhere).

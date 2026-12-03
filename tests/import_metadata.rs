@@ -157,3 +157,34 @@ fn canonicalize_id_is_identity_for_youtube() {
         "3U8utWFgIpA"
     );
 }
+
+/// Phase 5, Twitch (first other source): the real VOD JSON captured live
+/// 2026-12-03 (`twitch.tv/videos/2946364783`, shroud). A Twitch VOD names
+/// no `channel_id` — the channel is the uploader login, derived by the
+/// engine from `uploader_id`, not by this parser.
+#[test]
+fn parses_a_real_twitch_vod() {
+    let json = fixture("tests/fixtures/twitch-vod-v2946364783.json");
+    let meta = metadata::parse_video(&json).unwrap();
+
+    assert_eq!(meta.external_id, "v2946364783");
+    assert_eq!(meta.title, "100% CHAPTER 3 WILL BE FINISHED.");
+    assert_eq!(meta.channel_external_id, None);
+    assert_eq!(meta.channel_title.as_deref(), Some("shroud"));
+    assert_eq!(meta.visibility, Visibility::Public);
+    assert!(!meta.is_livestream);
+    assert_eq!(meta.duration, Some(19098));
+    assert!(metadata::is_stripped(&meta.raw));
+}
+
+/// The channel object yt-dlp returns for `twitch.tv/<login>/videos`:
+/// `id` is the login, and the title is the listing's, not the channel's.
+#[test]
+fn parses_a_twitch_channel_videos_listing() {
+    let json = fixture("tests/fixtures/twitch-channel-shroud.json");
+    let meta = metadata::parse_channel(&json).unwrap();
+
+    assert_eq!(meta.external_id, "shroud");
+    assert_eq!(meta.title, "shroud");
+    assert_eq!(meta.custom_url.as_deref(), Some("shroud"));
+}

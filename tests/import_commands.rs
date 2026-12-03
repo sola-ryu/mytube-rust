@@ -132,6 +132,7 @@ async fn import_sources_command_lists_sources(app: Application) -> laravel::Resu
         .await
         .assert_successful()
         .assert_output_contains("YouTube")
+        .assert_output_contains("Twitch")
         .assert_output_contains("Test fixtures");
     Ok(())
 }

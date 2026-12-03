@@ -171,9 +171,10 @@ pub async fn import_video_json(source_type: SourceType, json: &Value) -> laravel
     let meta: VideoMeta =
         metadata::parse_video(json).map_err(|e| laravel::Error::msg(format!("invalid video JSON: {e}")))?;
 
-    let channel = match &meta.channel_external_id {
+    let (channel_id, channel_title) = twitch_channel_from_json(source_type, &meta, json);
+    let channel = match &channel_id {
         Some(channel_id) => {
-            let channel_json = channel_json_from_video(json, channel_id, &meta.channel_title);
+            let channel_json = channel_json_from_video(json, channel_id, &channel_title);
             Some(import_channel_json(source_type, &channel_json).await?)
         }
         None => None,
@@ -221,6 +222,51 @@ pub async fn import_video_json(source_type: SourceType, json: &Value) -> laravel
         }
     };
     Ok(video)
+}
+
+/// The channel a video JSON names, as (external id, title).
+///
+/// Normally this is the parsed `channel_id` / `channel_title`. Twitch VOD
+/// JSON has no `channel_id` — the channel is the uploader login, as PHP's
+/// yt-dlp path derived it (`uploader_id ?? channel_id ?? display_id`).
+/// A full VOD JSON carries the login as `uploader_id`; a flat entry from
+/// a channel's videos listing carries it as `playlist_id`, guarded by the
+/// listing title so a collection's entries never mis-key a channel
+/// (a collection title never ends with the videos-listing suffix).
+/// Other sources keep the parsed values unchanged.
+fn twitch_channel_from_json(
+    source_type: SourceType,
+    meta: &metadata::VideoMeta,
+    json: &Value,
+) -> (Option<String>, Option<String>) {
+    if let Some(channel_id) = &meta.channel_external_id {
+        return (Some(channel_id.clone()), meta.channel_title.clone());
+    }
+    if source_type != SourceType::Twitch {
+        return (None, None);
+    }
+    let login = json
+        .get("uploader_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            let title = json.get("playlist_title").and_then(Value::as_str).unwrap_or("");
+            if title.ends_with(metadata::TWITCH_VIDEOS_LISTING_SUFFIX) {
+                json.get("playlist_id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            } else {
+                None
+            }
+        });
+    match login {
+        // The login is the channel's title too: a flat entry names no
+        // channel title of its own.
+        Some(login) => (Some(login.clone()), Some(login)),
+        None => (None, None),
+    }
 }
 
 /// A channel JSON object synthesized from a video's JSON, for the

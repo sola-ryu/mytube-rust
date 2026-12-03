@@ -9,6 +9,11 @@ pub struct MyTube {
     #[env("YTDL_PATH", default = "yt-dlp")]
     pub ytdl_path: String,
 
+    /// Download directory for `download:missing` (`YTDL_DOWNLOAD_DIR`,
+    /// default `storage/app/videos`).
+    #[env("YTDL_DOWNLOAD_DIR", default = "storage/app/videos")]
+    pub download_dir: String,
+
     /// Filesystem prefixes mapped, in order, to URL prefixes for video
     /// files (`VIDEO_FILE_FILESYSTEM_PREFIXES`, comma-separated).
     #[env("VIDEO_FILE_FILESYSTEM_PREFIXES", separator = ",")]

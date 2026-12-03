@@ -7,7 +7,9 @@
 //! - [`filesystem`] walks a directory of yt-dlp output.
 //! - [`ffprobe`] is the best-effort dimension/duration fallback.
 //! - [`engine`] is the only path from source JSON to the database.
+//! - [`downloader`] runs yt-dlp to fetch a video's file (Phase 2).
 
+pub mod downloader;
 pub mod engine;
 pub mod ffprobe;
 pub mod filesystem;

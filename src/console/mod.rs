@@ -1,3 +1,4 @@
+mod download;
 mod import;
 mod inspire;
 mod user;

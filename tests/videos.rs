@@ -5,6 +5,7 @@
 use app::models::{Channel, Playlist, PlaylistItem, SourceType, User, Video, VideoFile, Visibility};
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use serde_json::json;
 
 async fn channel() -> laravel::Result<Channel> {
     Channel::factory().create().await
@@ -46,6 +47,62 @@ async fn the_video_show_page_renders(app: Application) -> laravel::Result<()> {
         .assert_inertia()
         .component("Videos/Show")
         .equals("video.title", "Show Video");
+
+    Ok(())
+}
+
+/// Phase 5: the raw yt-dlp JSON stored on video/channel/playlist rows must
+/// never reach the page — the props carry only the derived columns the
+/// Svelte pages render. The download side still needs the sidecar
+/// `.info.json` on disk; this is only about what goes over the wire.
+#[laravel::test]
+async fn the_show_page_props_carry_no_raw_metadata(app: Application) -> laravel::Result<()> {
+    let channel = create!(Channel::factory() {
+        metadata: Some(json!({"username": "someone", "unrelated": "raw-json"})),
+    })
+    .await?;
+    let video = create!(Video::factory() {
+        title: "Metadata Video",
+        channel: &channel,
+        metadata: Some(json!({"id": "abc", "formats": [], "unrelated": "raw-json"})),
+    })
+    .await?;
+    let playlist = create!(Playlist {
+        channel: &channel,
+        external_id: laravel::str::random(18),
+        title: "Metadata Playlist",
+        description: "A playlist for the props check.",
+        metadata: Some(json!({"id": "PLx", "unrelated": "raw-json"})),
+    })
+    .await?;
+    create!(PlaylistItem {
+        playlist: &playlist,
+        video: &video,
+        position: 0,
+    })
+    .await?;
+
+    // The video itself, its channel, and the playlist sidebar's items.
+    app.get(format!("/videos/{}?playlist={}", video.uuid, playlist.uuid))
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Videos/Show")
+        .equals("video.title", "Metadata Video")
+        .missing("video.metadata")
+        .missing("video.channel.metadata")
+        .missing("playlist.metadata")
+        .missing("playlist.items.0.video.metadata")
+        .missing("playlist.items.0.video.channel.metadata");
+
+    // The index list carries the same trimmed shape.
+    app.get("/videos")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Videos/Index")
+        .missing("videos.data.0.metadata")
+        .missing("videos.data.0.channel.metadata");
 
     Ok(())
 }

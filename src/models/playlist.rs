@@ -18,6 +18,9 @@ pub struct Playlist {
     pub title: String,
     #[search]
     pub description: String,
+    /// Raw source JSON — never sent to a page (Phase 5): only the derived
+    /// columns travel in Inertia props.
+    #[serde(skip_serializing)]
     pub metadata: Option<serde_json::Value>,
     #[search(sortable)]
     pub created_at: Timestamp,

@@ -37,6 +37,9 @@ pub struct Video {
     pub poster_url: Option<String>,
     #[search(filterable, sortable)]
     pub published_at: Option<Timestamp>,
+    /// Raw yt-dlp JSON — the database source of truth, never sent to a
+    /// page: the Inertia props carry only the derived columns (Phase 5).
+    #[serde(skip_serializing)]
     pub metadata: Option<serde_json::Value>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

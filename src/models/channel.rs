@@ -21,6 +21,10 @@ pub struct Channel {
     pub thumbnail_url: Option<String>,
     #[search(sortable)]
     pub published_at: Option<Timestamp>,
+    /// Raw source JSON — never sent to a page (Phase 5): only the derived
+    /// columns travel in Inertia props. Still read server-side by
+    /// `source_link` (the `username` key).
+    #[serde(skip_serializing)]
     pub metadata: Option<serde_json::Value>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

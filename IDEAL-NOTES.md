@@ -369,9 +369,116 @@ not repeating. Focus: import, browse, watch — what MyTube *is* now.
   Phase 1: strip** (see Phase 1 record above).
 - Twitter / Floatplane live fetch: verify against Alan's real archive URLs
   (spike A — extractors exist, untested live).
-- `--download-archive` on the download job: use it as a second idempotency
-  layer or rely on `VideoFile` rows alone (spike C / Phase 2).
-- `.part` resume-vs-delete on killed downloads (spike F / Phase 2).
+- ~~`--download-archive` on the download job: use it as a second idempotency
+  layer or rely on `VideoFile` rows alone (spike C / Phase 2).~~ **Decided
+  Phase 2: no archive file** (see Phase 2 record below).
+- ~~`.part` resume-vs-delete on killed downloads (spike F / Phase 2).~~
+  **Decided Phase 2: resume** (see Phase 2 record below).
 - ffprobe presence in the deployment environment (spike E).
 - Search flip on the ideal schema once `#[model(searchable)]` models exist
   (item 10).
+
+## Phase 2 record (2026-12-03)
+
+- **CI fix — in-memory SQLite for tests** (`b5e87cc`, pushed on its own
+  before the download work): `refresh_database` borrows numbered copies
+  ("slots") of the file-backed SQLite database, and two test boots racing
+  on the same slot file deadlocked the `DELETE FROM refreshed_database`
+  claim ("the SQLite database is locked by another connection's write,
+  and the busy timeout passed"). It failed 4/4 CI runs while passing
+  locally at default parallelism, and reproduced locally on iteration 1
+  at `-j 8 -- --test-threads=8` — a timing race, not a bad test. Fix:
+  `DATABASE_URL=sqlite::memory:` in `src/testing.rs` (`with_envs`
+  overrides `.env` and CI's workflow env). An in-memory database has no
+  slot: each pool gets its own database and migrates it at boot. Same
+  engine, same migrations, no test weakened. Verified 5/5 at
+  `-j 8 -- --test-threads=8` locally; CI run 47058032368 green (Rust +
+  Frontend). No workflow change needed, no Postgres reintroduced.
+- **`DownloadVideo` job** (`src/jobs/download_video.rs`, `src/import/downloader.rs`):
+  queued on the `download` queue, 1h timeout (as PHP), `tries = 3` with
+  backoff `[10s, 1min]` for transient failures. yt-dlp runs through the
+  framework process facade (fakeable in tests, killed on timeout /
+  cancellation) with the archive invocation: `-f
+  bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4]/bv*+ba/b`,
+  `--format-sort vcodec,aext`, `--merge-output-format mp4`, `--continue`,
+  `--write-info-json --write-thumbnail --mtime --windows-filenames`,
+  `-o <dir>/%(uploader)s/%(upload_date>%Y-%m-%d)s - %(title)s
+  [%(id)s].%(ext)s`. The produced file is found by scanning the download
+  dir for the video id and linked via `engine::import_video_file`
+  (sidecar metadata wins, ffprobe fallback as in Phase 1).
+- **Decisions (closing the Phase 0/Phase 2 deferrals)**:
+  - `--download-archive`: **no**. `VideoFile` rows are the idempotency
+    ledger — `download:missing` only queues videos without files, and a
+    lost database is recovered by filesystem re-import, not by an
+    archive file that can drift from the database.
+  - `.part`: **resume, never delete**. yt-dlp runs with `--continue`
+    (as PHP did), so a retry after a transient failure resumes the
+    partial file. The disk-space guard subtracts existing `.part`
+    bytes from the estimate.
+- **Disk-space guard** (`downloader.rs`, `libc::statvfs`): estimate from
+  stored `filesize`, else `filesize_approx`, else a 512 MiB default.
+  `download:missing` refuses the whole backfill before queueing or
+  downloading anything when the total does not fit; the job re-checks
+  before spawning yt-dlp. Verified live: a 134-video backfill (66.5 GB
+  estimated) was refused on a 511.9 MB tmpfs with a clear error.
+- **Visibility**: every download has an `ImportRun` (`kind = download`,
+  subject = the video URL), created `Pending` at dispatch time so a
+  queued download is visible before the worker picks it up, then
+  `Running` → `Done` (1 item) or `Failed` (reason in `run.error`).
+  Failures upsert an `ImportError` by `(source_type, subject)`; a
+  successful retry clears it. A run flips `Failed` → `Running` →
+  `Done` across retries — the final state is the true one.
+- **Overlap**: a cache lock per video (`download-video:<uuid>`, 1h TTL)
+  drops a second download of the same video (PHP's
+  `WithoutOverlapping(...)->dontRelease()`). A cache failure releases
+  the job for a later retry instead of failing it. If a timed-out job
+  is cancelled mid-download the lock is only released by expiry — the
+  safe direction while yt-dlp shuts down.
+- **Permanent vs transient failures**: no source link, full disk,
+  missing binary, and yt-dlp succeeding without a file fail the job
+  immediately (`attempt.fail` — the operator fixes the cause and
+  retries by hand). yt-dlp exit codes and timeouts retry per
+  `tries`/`backoff`. The `failed` hook re-records the failure for
+  cancellations where `handle` never got to (e.g. the 1h timeout).
+- **Queue + worker**: database queue (default `QUEUE_CONNECTION`,
+  driver swappable, no Redis). Downloads run on the `download` queue;
+  the worker uses default concurrency 1:
+  `laravel queue:work --queue=download`. The overlap lock is the
+  backstop for a second worker process or a double dispatch.
+- **`download:missing`** (`src/console/download.rs`): inline by default,
+  `--queue` dispatches, `--dir` overrides `YTDL_DOWNLOAD_DIR`
+  (default `storage/app/videos`, see `.env.example`). Exit 1 when any
+  download fails or the guard refuses.
+- **Tests**: 9 new tests in `tests/downloads.rs` (queued dispatch on
+  the `download` queue, inline end-to-end on fixture data, job
+  end-to-end + previous-error clearing, failure visibility + `.part`
+  kept, disk-space guard in command and job, overlap drop,
+  already-downloaded skip). yt-dlp is faked with `process::fake`;
+  the "downloaded" file is pre-placed where the `-o` template would
+  put it. Note: `assert_ran_times` matches the *exact* command line,
+  not a glob — count via `processes.ran()` instead. Full suite: 51
+  tests green, `cargo fmt --check` clean, clippy 0 warnings.
+- **Live verification (sandbox, 2026-12-03)**: real import + download
+  of Alan's 2009 fixture video (`3U8utWFgIpA`, 16s) against a scratch
+  copy of the dev DB. Inline: mp4 + `.info.json` + `.jpg` landed in
+  `Alan/2009-11-11 - ... [id].mp4`, `VideoFile` linked (1,252,977
+  bytes, 1280x720, 16s), run `Done`, previous `ImportError` cleared.
+  Queued: job landed on the `download` queue, `queue:work
+  --queue=download --stop-when-empty` picked it up, a transient
+  failure retried per backoff and succeeded on attempt 2. Caveat:
+  YouTube intermittently bot-gates this sandbox's datacenter IP
+  ("Sign in to confirm you're not a bot") on media downloads —
+  metadata fetches are unaffected. The gate is per-request (a direct
+  yt-dlp run with the same args succeeded between two gated attempts),
+  and the retry/backoff path handles it; on Alan's own machine it
+  should not gate the same way. The real dev DB still holds the
+  Phase 1 live-imported videos plus this one fixture video (gitignored).
+
+## Open items for Phase 2
+
+- A video deleted while its download is queued leaves its `Pending`
+  run orphaned (the worker deletes the job without running it when the
+  model row is gone). The Phase 4 admin page should prune or surface
+  stale `Pending` runs.
+- ffprobe presence in the deployment environment (spike E, carried over).
+- Twitter / Floatplane live fetch (carried over).

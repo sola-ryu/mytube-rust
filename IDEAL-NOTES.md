@@ -627,3 +627,136 @@ IDEAL-NOTES UI lessons are guardrails, not a template. Commits
 - Orphaned `Pending` ImportRuns when a video is deleted mid-download
   (Phase 4 admin, carried over).
 
+## Phase 4 record (2026-12-03)
+
+Admin + maintenance: the archive is now operable from the UI + CLI.
+Commits `05abe66` (admin pages, jobs, tests) and `df26487`
+(maintenance commands, ytdlp process port, tests). CI green on `main`
+for both pushes.
+
+### Admin pages (`src/http/handlers/admin.rs`, `resources/js/pages/Admin/`)
+
+- Routes, all under `/admin` with `Authenticate` +
+  `require_admin` (`src/http/middleware/mod.rs` — a signed-in
+  non-admin gets a 403; the middleware example in the framework docs
+  is the `ensure_role` pattern). `Admin` appears in the nav only for
+  admins (`user.role === 'admin'` in `Layout.svelte`).
+- `/admin` (dashboard): archive counts (videos/channels/playlists/
+  missing files), the import forms, the 10 most recent runs, and the
+  user list. Users are created with the `user:add` CLI command — no
+  registration page, no mail, as decided.
+- Import forms (PHP `AdminController`, same route paths
+  `/admin/videos`, `/admin/playlists`, `/admin/channels`): video URLs
+  import inline, one per line — a line that is not a video URL gets a
+  `Failed` run + recorded error instead of aborting the batch;
+  playlist URLs each dispatch a `ProcessPlaylistImport` job; the
+  channel form dispatches one `ProcessChannelImport` with the
+  videos/playlists checkboxes (both off by default, as in the PHP
+  form — a bare submit just upserts the channel row).
+- `/admin/missing`: videos without files, with the same sort/source
+  filters as the videos index. Per-video Download button and a
+  Download all button, both dispatching `DownloadVideo` jobs with the
+  `download:missing` disk-space guard. A video that already has a
+  file is a no-op, not a duplicate job.
+- `/admin/queue`: the `ImportRun` list (25/page) + `ImportError`
+  list (25/page) with retry buttons. Retrying a run re-dispatches
+  its job for downloads/playlists/channels, or re-imports inline
+  for a URL/filesystem run; retrying an error re-imports its subject
+  (any URL kind, or the parent directory of a filesystem path) and
+  drops the error row on success. Channel retries default to
+  videos-only — the original form's flags are not stored on the run.
+- Stale `Pending` runs (the Phase 3 leftover, fixed here): a run is
+  stale when its download's video is gone (the worker discards jobs
+  whose model row is gone, orphaning the run) or when it has sat
+  `Pending` past the 1h job timeout. The queue page flags them with a
+  `stale` badge and a Prune button deletes them. Pruning deletes the
+  run row only, never a queued job.
+
+### Queued import jobs (`src/jobs/`)
+
+- `ProcessPlaylistImport` / `ProcessChannelImport` (default queue,
+  tries 3, backoff 10s/1min, 1h timeout — same shape as
+  `DownloadVideo`): the run is created `Pending` at dispatch so the
+  queue page shows it immediately, flipped to `Running` in `handle`,
+  finished by the engine. Failures record an `ImportError` and mark
+  the run `Failed`; the `failed` hook is the backstop for a
+  cancellation mid-import. `engine::create_pending_run` /
+  `mark_running` are the shared helpers.
+- `youtube_video_id` (`src/models/source_type.rs`) extracts a video
+  id case-preservingly — YouTube ids are case-sensitive, and the
+  first version lowercased the URL before slicing, which made every
+  stale-check lookup miss (caught by the prune test).
+
+### Maintenance commands (`src/console/maintenance.rs`)
+
+- `import:delete-missing`: deletes `VideoFile` rows whose path is no
+  longer on disk (PHP's `VideoFile::delete()` unlinks the file too;
+  here the file is already gone, so only the row goes).
+- `import:delete-duplicates`: per video with >1 file, a multiselect
+  of files to keep (label `MP4 12.3 MiB - dir/base`), defaulting to
+  the `--mime-type` / `--resolution` matches; with no options the
+  default keeps everything, so a non-interactive run deletes nothing.
+  Per-file confirm unless `--force`. Deletion removes the file from
+  disk as well as the row, as in PHP.
+- `import:metadata`: backfills `size` from the filesystem and
+  width/height/duration via ffprobe for files missing them;
+  `--no-ffprobe` skips the probe (long form only — `-n` is the
+  console's reserved `--no-interaction` short; the first version
+  used `#[arg(short, long)]` and the app refused to boot). Deviation
+  from PHP: PHP only looked at files missing `size` (and, with
+  ffprobe, `width`), so a file with a size but no dimensions was
+  never probed — either gap qualifies here.
+- `import:thumbnails`: videos with files but a missing thumbnail or
+  poster get the sidecar image mapped through the prefix config,
+  else the thumbnail URL from the sidecar `.info.json` — the same
+  order the import engine uses. No ffmpeg generation in this phase
+  (deferred, not cut). PHP's `orWhereNull` precedence quirk (the
+  poster check applied to the whole query, not just videos with
+  files) is not reproduced.
+- `import:refresh-playlists`: every playlist through the registry,
+  one run each — the generalization PHP's `youtube:update-playlists`
+  TODO asked for. No source-specific code; a playlist with no source
+  link is warned about and skipped. Exits 1 when any playlist fails.
+
+### ytdlp source now uses `laravel::process::Process`
+
+- `src/import/ytdlp.rs` spawned yt-dlp with a raw
+  `tokio::process::Command`, bypassing the framework's process layer
+  — so `process::fake` could never intercept fetches, and the
+  refresh success path was untestable (its failure test passed
+  vacuously, since a missing binary fails the same way). Both `run`
+  and `version` now go through `Process`, mirroring the downloader's
+  error mapping (missing binary, timeout, non-zero exit). No
+  behaviour change for real fetches.
+
+### Tests — 131 green
+
+- New: admin 20 (guest redirects, non-admin 403, dashboard counts +
+  users, inline video imports + rejection of a playlist URL, queued
+  playlist/channel imports + rejection of a video URL, missing page +
+  both download triggers, queue page, error/run retries incl. the
+  gone-video 404, prune keeps the live run, stale flagging, and the
+  two queued-job execution tests that run the jobs through the sync
+  queue end to end), maintenance 8 (each command against re-imported
+  data, incl. Alan's real fixture files; the refresh success test
+  fakes both yt-dlp calls from `playlist-PLalanaktion-test.json`).
+- Full suite: 131 tests green (was 103), `cargo fmt --check` clean,
+  clippy 0 warnings, `npm run build` + `npm run types:check` green.
+- Test notes: route-model binding keys off the model name — the
+  retry routes needed `{import_run}` / `{import_error}`, not `{run}` /
+  `{error}`; `assert_output_contains` is stdout while
+  `assert_error_output_contains` is stderr (`console.line` vs
+  `console.success`/`error`); a custom-env app in a test needs
+  `#[laravel::test(app = ...)]`.
+
+### Open items for Phase 4
+
+- `Video.metadata` in watch-page props, direct-link mapping
+  unverified at boot, Twitter / Floatplane live fetch, ffprobe in
+  deployment (all carried over to Phase 5).
+- The admin import forms accept URLs only — PHP also matched bare
+  IDs (`matchId`); nobody has asked for bare IDs in the new UI.
+- A channel retry defaults to videos-only (the original flags are
+  not stored on the run); a playlist/channel job retry re-dispatches
+  rather than resuming where the first attempt stopped.
+

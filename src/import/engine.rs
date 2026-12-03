@@ -60,6 +60,34 @@ pub async fn start_run(
     Ok(run)
 }
 
+/// Create a run in `Pending` state for a queued job: the run is visible
+/// on the admin queue page from dispatch, and the job flips it to
+/// `Running` with [`mark_running`] when it starts.
+pub async fn create_pending_run(
+    kind: ImportRunKind,
+    source_type: Option<SourceType>,
+    subject: &str,
+) -> laravel::Result<ImportRun> {
+    let run = create!(ImportRun {
+        kind,
+        source_type,
+        subject: subject.to_string(),
+        status: ImportRunStatus::Pending,
+        ..
+    })
+    .await?;
+    Ok(run)
+}
+
+/// Flip a `Pending` run to `Running` when its queued job starts.
+pub async fn mark_running(run: &mut ImportRun) -> laravel::Result<()> {
+    update!(run {
+        status: ImportRunStatus::Running,
+    })
+    .await?;
+    Ok(())
+}
+
 /// Finish a run: `Done` when nothing failed, `Failed` with a summary when
 /// anything did. Mutates the run in place.
 pub async fn finish_run(run: &mut ImportRun, outcome: &ImportOutcome) -> laravel::Result<()> {

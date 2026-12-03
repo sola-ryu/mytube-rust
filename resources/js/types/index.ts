@@ -93,6 +93,41 @@ export interface AuthUser {
     role: string;
 }
 
+export type ImportRunKind = 'url' | 'playlist' | 'channel' | 'filesystem' | 'download';
+
+export type ImportRunStatus = 'pending' | 'running' | 'done' | 'failed';
+
+export interface ImportRun {
+    id: number;
+    kind: ImportRunKind;
+    source_type: SourceType | null;
+    subject: string;
+    status: ImportRunStatus;
+    items_imported: number;
+    error: string | null;
+    user_id: number | null;
+    finished_at: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface ImportError {
+    uuid: string;
+    source_type: SourceType;
+    subject: string;
+    reason: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface AdminUser {
+    id: number;
+    name: string;
+    email: string;
+    role: string;
+    created_at: string;
+}
+
 export interface SharedProps extends PageProps {
     name: string;
     auth: { user: AuthUser | null };

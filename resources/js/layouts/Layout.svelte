@@ -55,6 +55,9 @@
                 {#if user}
                     <Link href="/favorites" class={navClass(url.startsWith('/favorites'))}>Favorites</Link>
                 {/if}
+                {#if user?.role === 'admin'}
+                    <Link href="/admin" class={navClass(url.startsWith('/admin'))}>Admin</Link>
+                {/if}
             </nav>
             <form onsubmit={onSearch} class="ml-auto flex items-center gap-2">
                 <input

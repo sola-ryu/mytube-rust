@@ -13,7 +13,7 @@ pub use import_error::{ImportError, ImportErrorFactory};
 pub use import_run::{ImportRun, ImportRunFactory, ImportRunKind, ImportRunStatus};
 pub use playlist::{Playlist, PlaylistFactory};
 pub use playlist_item::{PlaylistItem, PlaylistItemFactory};
-pub use source_type::{DetectedUrl, SourceType, detect_youtube_url};
+pub use source_type::{DetectedUrl, SourceType, detect_youtube_url, youtube_video_id};
 pub use user::{Role, User, UserFactory};
 pub use video::{Video, VideoFactory, Visibility};
 pub use video_file::{VideoFile, VideoFileFactory, video_file_url};

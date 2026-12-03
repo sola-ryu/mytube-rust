@@ -154,6 +154,52 @@ fn is_valid_video_id(id: &str) -> bool {
     id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// The video id from a YouTube watch/shorts/embed/youtu.be URL, if it
+/// parses. The admin queue page uses this to tell whether a download
+/// run's video still exists.
+pub fn youtube_video_id(url: &str) -> Option<String> {
+    let url_lower = url.to_ascii_lowercase();
+    if !url_lower.contains("youtube.com") && !url_lower.contains("youtu.be") {
+        return None;
+    }
+    // Indices are found in the lowercased copy but the id is sliced from
+    // the original URL: lowercasing is ASCII-only, so byte indices line
+    // up, and the id keeps its case (YouTube ids are case-sensitive).
+    if let Some(at) = url_lower.find("youtu.be/") {
+        let rest = &url[at + "youtu.be/".len()..];
+        let id = rest.split(['?', '#', '/']).next().filter(|s| !s.is_empty())?;
+        return is_valid_video_id(id).then(|| id.to_string());
+    }
+    if let Some(id) = query_param_original(url, "v")
+        && is_valid_video_id(&id)
+    {
+        return Some(id);
+    }
+    for marker in ["/shorts/", "/embed/"] {
+        if let Some(at) = url_lower.find(marker) {
+            let rest = &url[at + marker.len()..];
+            let id = rest.split(['?', '#', '/']).next().unwrap_or("");
+            if is_valid_video_id(id) {
+                return Some(id.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// The value of a `?key=value` query parameter from the original URL,
+/// matching the key case-insensitively but preserving the value's case.
+fn query_param_original(url: &str, key: &str) -> Option<String> {
+    let query = url.split('?').nth(1)?;
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=')?;
+        if k.eq_ignore_ascii_case(key) && !v.is_empty() {
+            return Some(v.split('#').next().unwrap_or("").to_string());
+        }
+    }
+    None
+}
+
 /// The value of a `?key=value` query parameter, lowercased.
 fn query_param(url_lower: &str, key: &str) -> Option<String> {
     let query = url_lower.split('?').nth(1)?;

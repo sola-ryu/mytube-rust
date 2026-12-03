@@ -1,6 +1,7 @@
 mod download;
 mod import;
 mod inspire;
+mod maintenance;
 mod user;
 
 use laravel::schedule::{self, Schedule};

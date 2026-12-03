@@ -185,6 +185,48 @@ async fn admin_import_channels_queues_a_job_with_the_form_flags(app: Application
 }
 
 #[laravel::test]
+async fn queued_playlist_import_job_runs_to_completion(app: Application) -> laravel::Result<()> {
+    let admin = admin_user().await?;
+
+    app.post("/admin/playlists")
+        .acting_as(&admin)
+        .from("/admin")
+        .form([("urls", "test://playlist/PLalanaktion-test")])
+        .await
+        .assert_redirect_to("/admin");
+
+    // The test queue is sync: the dispatched job has already run.
+    assert_eq!(Playlist::query().count().await?, 1);
+    assert_eq!(Video::query().count().await?, 2);
+    let run = ImportRun::query().first().await?.unwrap();
+    assert_eq!(run.status, ImportRunStatus::Done);
+    assert_eq!(run.items_imported, 3);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn queued_channel_import_job_runs_to_completion(app: Application) -> laravel::Result<()> {
+    let admin = admin_user().await?;
+
+    app.post("/admin/channels")
+        .acting_as(&admin)
+        .from("/admin")
+        .form([("url", "test://channel/UCV06EjOa5Ns4P5G7XeGBn1w"), ("videos", "true")])
+        .await
+        .assert_redirect_to("/admin");
+
+    // The test queue is sync: the dispatched job has already run.
+    assert_eq!(Channel::query().count().await?, 1);
+    assert_eq!(Video::query().count().await?, 2);
+    let run = ImportRun::query().first().await?.unwrap();
+    assert_eq!(run.status, ImportRunStatus::Done);
+    assert_eq!(run.items_imported, 3);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn admin_import_channels_rejects_a_video_url(app: Application) -> laravel::Result<()> {
     let admin = admin_user().await?;
     let fake_queue = queue::fake();

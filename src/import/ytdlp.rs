@@ -18,11 +18,10 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::process::Stdio;
 use std::time::Duration;
 
+use laravel::process::{Process, ProcessTimedOut};
 use serde_json::Value;
-use tokio::process::Command;
 
 use crate::import::source::{PlaylistFetch, Source, SourceError};
 use crate::models::{DetectedUrl, SourceType};
@@ -47,49 +46,48 @@ impl YtDlpSource {
 
     /// `yt-dlp --version`, or `None` when the binary is missing/failing.
     pub async fn version(&self) -> Option<String> {
-        let output = Command::new(&self.bin)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .output()
+        let result = Process::new([self.bin.clone(), "--version".to_string()])
+            .run()
             .await
             .ok()?;
-        if !output.status.success() {
+        if !result.successful() {
             return None;
         }
-        String::from_utf8(output.stdout)
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
+        let version = result.output().trim().to_string();
+        (!version.is_empty()).then_some(version)
     }
 
     /// Run yt-dlp and return stdout, or a [`SourceError`].
+    ///
+    /// Runs through `laravel::process::Process`, not a raw tokio spawn,
+    /// so tests can fake yt-dlp with `process::fake` (the download path
+    /// already did; the fetch path did not, which left
+    /// `import:refresh-playlists` untestable).
     async fn run(&self, args: &[&str], timeout: Duration) -> Result<Vec<u8>, SourceError> {
-        let child = match Command::new(&self.bin)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(SourceError::BinaryMissing(self.bin.clone()));
+        let mut command: Vec<String> = vec![self.bin.clone()];
+        command.extend(args.iter().map(|arg| arg.to_string()));
+        let result = match Process::new(command).timeout(timeout).run().await {
+            Ok(result) => result,
+            Err(e) => {
+                if e.downcast_ref::<ProcessTimedOut>().is_some() {
+                    return Err(SourceError::Timeout(timeout.as_secs()));
+                }
+                if let Some(io) = e.downcast_ref::<std::io::Error>() {
+                    if io.kind() == std::io::ErrorKind::NotFound {
+                        return Err(SourceError::BinaryMissing(self.bin.clone()));
+                    }
+                    return Err(SourceError::Io(std::io::Error::new(io.kind(), io.to_string())));
+                }
+                return Err(SourceError::Io(std::io::Error::other(e.to_string())));
             }
-            Err(e) => return Err(SourceError::Io(e)),
         };
-        let output = match tokio::time::timeout(timeout, child.wait_with_output()).await {
-            Ok(Ok(output)) => output,
-            Ok(Err(e)) => return Err(SourceError::Io(e)),
-            Err(_) => return Err(SourceError::Timeout(timeout.as_secs())),
-        };
-        if !output.status.success() {
+        if !result.successful() {
             return Err(SourceError::CommandFailed {
-                code: output.status.code().unwrap_or(-1),
-                stderr: truncate_stderr(&output.stderr),
+                code: result.exit_code().unwrap_or(-1),
+                stderr: truncate_stderr(result.error_output_bytes()),
             });
         }
-        Ok(output.stdout)
+        Ok(result.output_bytes().to_vec())
     }
 
     /// One yt-dlp invocation returning a single JSON object on stdout.

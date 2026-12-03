@@ -482,3 +482,148 @@ not repeating. Focus: import, browse, watch — what MyTube *is* now.
   stale `Pending` runs.
 - ffprobe presence in the deployment environment (spike E, carried over).
 - Twitter / Floatplane live fetch (carried over).
+
+## Phase 3 record (2026-12-03)
+
+Browsing + search with a new Inertia + Svelte UI. UI direction from
+Alan (2026-12-03): the new UI does not have to match the old version —
+clean, intuitive, maintainable; clear navigation and a good viewing
+experience matter more than fidelity to the old PHP/Vue design. The
+IDEAL-NOTES UI lessons are guardrails, not a template. Commits
+`934a5df` (config/models/support), `dc7ba11` (handlers/routes/UI),
+`d08c547` (tests), `2878eb6` (CI fix). CI green on `main`.
+
+### Server side
+
+- Routes (`src/routes/web.rs`): `/` home, `/search`, `/videos`,
+  `/videos/{video}`, `/channels` (+ `/{channel}`,
+  `/{channel}/videos`, `/{channel}/playlists`,
+  `/{channel}/search`), `/playlists` (+ `/{playlist}`),
+  `/stream/{video}`, `/manifest.json`, `/robots.txt`,
+  `/opensearch.xml`, `/login` (GET/POST), `/logout` (POST), and the
+  auth-gated `/favorites` (GET) + `POST
+  /favorites/toggleVideo|togglePlaylist|toggleChannel`.
+- Handlers re-base the spike's read-path behaviour onto the ideal
+  schema (`src/http/handlers/`): home (18 recent videos, 6 playlists,
+  5 channels), global search (videos 24 / playlists 18 / channels 15
+  per page, plain lists, no pagination links — as in PHP), videos
+  index with the validated filters and the portrait-resolution quirk,
+  video show with `?playlist=` sidebar + related playlists, channel
+  about/videos/playlists/search tabs, playlist index/show. The
+  `#[model(searchable)]` search handlers use the ideal schema.
+- The scaffold Welcome page is gone; `/` is the archive home.
+- `MyTube` config gains `ALLOW_ROBOTS` (`robots`, default true) and
+  `VIDEO_FILE_PLAYBACK` (`playback_mode`, default `proxy`, with
+  `playback_is_direct()`).
+- `Playlist` gains `first_item` (HasOne of_many, min position) and
+  `source_link()`; `Video` gains `embed_url()` (YouTube/Twitch only).
+- `handlers/support.rs` re-bases the spike's helpers: `format_time` /
+  `format_description` (linkified HTML for `{@html}`),
+  `sources_json`, `parse_bool`, `PlaylistCard` + durations computed
+  from `PlaylistItem`s grouped in Rust (no raw SQL, uuid keys),
+  `FileView`, `best_file` (highest resolution), `is_favorite`.
+
+### Frontend (new design, not a copy of the old UI)
+
+- `resources/js/layouts/Layout.svelte`: sticky header with wordmark,
+  nav (Videos / Channels / Playlists / Favorites when logged in),
+  global search, light/dark toggle (class-based, persisted in
+  localStorage), log in/out, and the shared flash `status` banner.
+- Pages: `Home`, `Search`, `Videos/Index` (filter toolbar with
+  URL-state selects), `Videos/Show`, `Channels/Index|Show|Videos|
+  Playlists|Search`, `Playlists/Index|Show`, `Favorites/Index`,
+  `Auth/Login`. Components: `VideoCard`, `ChannelCard`,
+  `PlaylistCard`, `Pagination`, `FavoriteButton`, `ChannelTabs`,
+  `EmptyState`. Shared types in `resources/js/types/index.ts`.
+- Video cards show local-file vs metadata-only state; the watch page
+  plays the best file via the native `<video>` element, lists files
+  for download, shows the playlist sidebar (auto-scrolls to the
+  current item), and related playlists. Missing file degrades to the
+  embed, explicitly labelled as an external player — never silently.
+- Favorites toggle is an Inertia `router.post` with `uuid` + `value`
+  (the desired state, as in PHP); the handler redirects back so the
+  page re-renders with the updated `is_favorite` prop.
+
+### Favorites + playback proxy
+
+- Toggle endpoints set the favorite state rather than flipping it
+  (`value` defaults true, as in PHP). Deviation from PHP: they answer
+  with an Inertia redirect-back instead of `{uuid, value}` JSON, and
+  an unknown uuid is a 404 instead of a 422 — the JSON contract had
+  no other consumer, and the redirect is what the Inertia UI needs.
+- `GET /stream/{video}` (`src/http/handlers/stream.rs`): streams the
+  best local file via `File::new` (Range/conditional support native,
+  404 for a missing file). Auth is checked in the handler, not by the
+  `Authenticate` middleware, so guests always get a plain 401 instead
+  of a login redirect — a redirect is useless to a `<video>` element.
+  In `direct` playback mode the watch page links the best file's
+  prefix-mapped URL instead and never uses the proxy.
+
+### Meilisearch flip (ideal schema) — verified end-to-end 2026-12-03
+
+- Meilisearch 1.15.2 (fresh local binary, `~/.local/bin/meilisearch`,
+  data in `/tmp/meili-data`, since removed). `search:index` created
+  `videos` / `playlists` / `channels` (primary key `uuid`);
+  `search:import Video|Channel|Playlist` imported 134 / 1 / 1 rows.
+  Settings pushed: videos searchable `[title, description]`,
+  filterable `[uuid, channel_id, published_at]`, sortable
+  `[published_at, uuid]`; playlists filterable `[uuid, channel_id]`,
+  sortable `[created_at, uuid]`.
+- Live through the app server (`SEARCH_ENGINE=meilisearch`):
+  `/search?q=framerate` found "dat framerate",
+  `/search?q=Flight` found the "Flight Simulator" playlist,
+  `/channels/{uuid}/search?q=framerate` found the video
+  (channel-scoped search exercises the filterable `channel_id`),
+  `/search?q=zzzznope` returned nothing, home still 200. No errors
+  in the server log.
+- The flip surfaced two missing search marks on the ideal models,
+  fixed in the models: `Video.channel_id` and
+  `Playlist.channel_id` need `#[search(filterable)]` for
+  channel-scoped search, `Playlist.created_at` and
+  `Channel.published_at` need `#[search(sortable)]` for search
+  ordering. (The spike's ported schema had these marks; the ideal
+  schema did not.)
+
+### Tests — the re-based suite is the gate: all 42 re-based, none dropped
+
+- Re-based (view/rendered-HTML assertions became component + prop
+  assertions; section headings and empty-state copy live in Svelte,
+  not in the server payload): home 4, videos 12, channels 8,
+  playlists 5, meta 4, auth 5, api 1, video_file_url 3.
+- New: favorites 7 (guest redirect, index, attach/detach,
+  default-attach, unknown-uuid 404, playlist + channel toggles),
+  stream 5 (guest 401, no-file 404, full GET, Range 206 + seek,
+  direct-link mode). Full suite: 103 tests green, `cargo fmt
+  --check` clean, clippy 0 warnings, `npm run build` +
+  `npm run types:check` + `npm run check` green.
+- Re-base notes: the spike had no seeders module on `main`, so the
+  home test builds its records inline; the Twitch source-link
+  assertion now uses `external_id` (the model method's actual input)
+  rather than the spike's `uuid`; `acting_as` is a request-builder
+  method (`app.get(..).acting_as(&user)`), not an `app` method; a
+  custom-env app in a test needs `#[laravel::test(app = ...)]` so
+  factory creates land in that app's database.
+- CI: the first push failed only on `cargo fmt --check` (fixed before
+  the next push); the tests push failed on the manifest test because
+  CI has no `.env` so `APP_NAME` defaulted to "Laravel" — fixed by
+  pinning `APP_NAME=MyTube` in `src/testing.rs` (`2878eb6`). CI green
+  after that.
+
+### Filter quirks
+
+- Kept, because the ideal schema makes them free: `?resolution=
+  portrait` matches landscape files (`height < width`); `?type=` on
+  playlists is parsed and ignored, `?source=` decides. No quirk died
+  with the port.
+
+### Open items for Phase 3
+
+- `Video.metadata` (the stored raw yt-dlp JSON) serializes into the
+  watch page's props — harmless but heavy; trim the video prop in
+  Phase 5 (or when a prop-shaping pass happens).
+- Direct-link playback mode assumes the deployment's web server
+  serves the mapped prefix; nothing verifies that mapping at boot.
+- Twitter / Floatplane live fetch, ffprobe in deployment (carried over).
+- Orphaned `Pending` ImportRuns when a video is deleted mid-download
+  (Phase 4 admin, carried over).
+

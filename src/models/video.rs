@@ -66,6 +66,21 @@ impl Video {
         self.source_type
             .video_link(&self.external_id, channel.custom_url.as_deref())
     }
+
+    /// Embed URL for the remote player, used only when the archive holds no
+    /// local file — and always labelled as an external embed on the page,
+    /// never a silent fallback (see IDEAL-NOTES.md, UI lessons). YouTube
+    /// and Twitch only; other sources have no embeddable player.
+    pub fn embed_url(&self, host: &str) -> Option<String> {
+        match self.source_type {
+            SourceType::Youtube => Some(format!("https://www.youtube.com/embed/{}", self.external_id)),
+            SourceType::Twitch => Some(format!(
+                "https://player.twitch.tv/?video={}&parent={host}",
+                self.external_id.trim_start_matches('v')
+            )),
+            _ => None,
+        }
+    }
 }
 
 #[factory(Video)]

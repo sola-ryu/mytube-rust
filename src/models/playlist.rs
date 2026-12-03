@@ -1,4 +1,4 @@
-use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::search::Searchable;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -25,6 +25,9 @@ pub struct Playlist {
     pub channel: BelongsTo<Option<Channel>>,
     #[has_many]
     pub items: HasMany<PlaylistItem>,
+    /// PHP `Playlist::firstItem()`: the item with the smallest `position`.
+    #[has_one(of_many(PlaylistItem::position, min))]
+    pub first_item: HasOne<Option<PlaylistItem>>,
     #[belongs_to_many(
         table = "playlist_items",
         foreign_join_key = "playlist_id",
@@ -40,6 +43,22 @@ pub struct Playlist {
 }
 
 impl Searchable for Playlist {}
+
+impl Playlist {
+    /// Public URL of the playlist on its source platform (PHP
+    /// `Source::playlistLink`). Twitter/Floatplane have none.
+    pub fn source_link(&self) -> Option<String> {
+        match self.source_type {
+            SourceType::Youtube => {
+                Some(format!("https://www.youtube.com/playlist?list={}", self.external_id))
+            }
+            SourceType::Twitch => {
+                Some(format!("https://www.twitch.tv/collections/{}", self.external_id))
+            }
+            _ => None,
+        }
+    }
+}
 
 #[factory(Playlist)]
 pub struct PlaylistFactory;

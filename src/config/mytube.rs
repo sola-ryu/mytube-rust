@@ -5,6 +5,17 @@ use laravel::config::Section;
 /// `config/filesystems.php`.
 #[derive(Debug, Clone, Section)]
 pub struct MyTube {
+    /// Whether robots.txt allows crawling (`ALLOW_ROBOTS`, default true).
+    #[env("ALLOW_ROBOTS", default = true)]
+    pub robots: bool,
+
+    /// How the watch page serves local files (`VIDEO_FILE_PLAYBACK`,
+    /// default `proxy`): `proxy` streams through the `/stream/{uuid}`
+    /// endpoint with HTTP Range support; `direct` links straight to the
+    /// prefix-mapped URL (the deployment's web server serves the files).
+    #[env("VIDEO_FILE_PLAYBACK", default = "proxy")]
+    pub playback_mode: String,
+
     /// Path to the yt-dlp binary (`YTDL_PATH`, default `yt-dlp` on PATH).
     #[env("YTDL_PATH", default = "yt-dlp")]
     pub ytdl_path: String,
@@ -23,4 +34,12 @@ pub struct MyTube {
     /// (`VIDEO_FILE_URL_PREFIXES`, comma-separated).
     #[env("VIDEO_FILE_URL_PREFIXES", separator = ",")]
     pub video_file_url_prefixes: Vec<String>,
+}
+
+impl MyTube {
+    /// Whether the watch page links straight to the prefix-mapped file URL
+    /// instead of proxying through `/stream/{uuid}`.
+    pub fn playback_is_direct(&self) -> bool {
+        self.playback_mode.eq_ignore_ascii_case("direct")
+    }
 }

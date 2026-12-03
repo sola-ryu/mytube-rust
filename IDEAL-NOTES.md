@@ -760,3 +760,211 @@ for both pushes.
   not stored on the run); a playlist/channel job retry re-dispatches
   rather than resuming where the first attempt stopped.
 
+## Phase 5 record (2026-12-03) — polish + ship; the ideal rebuild is done
+
+All six plan items landed. Commits `e7e8f80` (props trim), `b5dac9f`
+(Twitch source), and the ship commit below (scheduler, binary rename,
+Docker, deploy docs). Full suite 144 tests green (was 131),
+`cargo fmt --check` clean, clippy 0 warnings, `npm run build` +
+`npm run types:check` + `npm run check` green, CI green on `main`.
+
+### 1. Raw metadata trimmed from page props
+
+`#[serde(skip_serializing)]` on the `metadata` fields of `Video`,
+`Channel`, and `Playlist` — the Svelte types never declared `metadata`
+(the only `metadata` in the frontend was `preload="metadata"` on the
+`<video>` element, unrelated). New test
+`the_show_page_props_carry_no_raw_metadata` (`tests/videos.rs`)
+asserts the watch page and the index list carry no `metadata` key.
+The download side is unchanged: the sidecar `.info.json` still lands
+on disk and is still the metadata source.
+
+### 2. i18n leftovers: nothing to remove
+
+Verified, not deleted: no `LangMenu` anywhere in `resources/js` or
+`src`, no `resources/lang` or any locale files, no `__()` /
+translation calls — the only match was `toLocaleDateString` in
+`resources/js/lib/format.ts`, which is the JS Intl API, not i18n
+infrastructure. The spike's copy apparently never carried the menu
+over. Decision #6 stands: English only until Laravel Rust has a
+recommended i18n implementation.
+
+### 3. Re-verifications (live, scratch SQLite DB, 2026-12-03)
+
+All live checks ran against a scratch database
+(`/tmp/mytube-p5.sqlite`), not the dev DB, with yt-dlp 2026.11.23 and
+the debug binary built from the Phase 5 code.
+
+- **Search flips.** Database engine (default): the app served the
+  scratch DB (5,917 videos) and `/search?q=climate` returned TED
+  results; home and `/videos` returned 200. Meilisearch 1.15.2
+  (binary at `~/.local/bin/meilisearch`): `search:index` synced, then
+  `search:import` indexed 5,917 `Video` rows, 1 `Playlist`, 2
+  `Channel`s; with `SEARCH_ENGINE=meilisearch` the same queries
+  returned the same results, including channel-scoped search
+  (`/channels/<ted-uuid>/search?q=climate`, which exercises the
+  filterable `channel_id`). Both engines verified live on the ideal
+  schema, twice over (Phase 3 + now).
+- **Thumbnails in the container.** Mechanism verified, serving not
+  boot-tested: `import:thumbnails` maps sidecar images through the
+  prefix config to a URL, and the app has no static/media route — the
+  deployment's reverse proxy must serve the media dir (DEPLOY.md has
+  the nginx example). Docker is not installed in the sandbox
+  (`docker: command not found`), so no image was built or booted
+  here; what was verified instead: compose YAML parses (all four
+  services, volumes, `search` profile), every `COPY` source in the
+  Dockerfile exists, the base-image tags exist
+  (`rust:1.99-slim-trixie`, `node:24-alpine`, `debian:trixie-slim`,
+  `getmeili/meilisearch:v1.15.2`), the pinned yt-dlp release URL
+  resolves, and `npm run build` succeeds with no `.env` present (the
+  frontend build stage has none). The first real `docker build` is
+  still unrun — that is the one unverified step in the ship.
+- **ffprobe.** Present in the sandbox (`/usr/bin/ffprobe`, 8.1.2).
+  The engine is sidecar-first with ffprobe as fallback, and
+  `import:metadata --no-ffprobe` skips it — it is never hard-required.
+  The Dockerfile installs `ffmpeg` (which provides ffprobe).
+- **Large playlist (1000+ videos), live.** TED's uploads playlist
+  (`UUAuUUnT6oDeKwE6v1NGQxug`, `playlist_count` 5,916 — the UU id
+  derived from the channel meta, not guessed):
+  `import:playlist-url` imported **5,917 items in ~86s** (5,916 videos
+  + the playlist), run status `done`, 0 errors. Alan's 1200-video
+  library import on his server proves library scale; this proves the
+  single-playlist path at 5x the required order of magnitude.
+- **Metadata-only import, live.** The Twitch VOD import below landed
+  the video row with **0 `VideoFile` rows** — metadata-only end to
+  end, no download involved.
+
+### 4. Other sources: Twitch implemented (first verified source wins)
+
+Live-fetch attempts, all against public content, no credentials,
+no cookies:
+
+- **Twitter/X:** `https://x.com/NASA` → `ERROR: Unsupported URL` —
+  the yt-dlp extractor does not support profile URLs, and no stable
+  public tweet URL was available to try instead. Not implemented.
+- **Floatplane:** channel fetch works
+  (`https://www.floatplane.com/channel/linustechtips/home` returned a
+  playlist object with entries) — verified working, but out of scope
+  per the stop criterion: the first verified source wins.
+- **Twitch: implemented.** `detect_twitch_url` in
+  `src/models/source_type.rs` (mirrors PHP's Twitch `matchUrl`:
+  `twitch.tv/videos/<digits>` → Video, `twitch.tv/<login>` or
+  `<login>/videos` → Channel; excludes directory/search/login/signup/
+  settings/videos/collections and non-twitch.tv hosts; collections
+  NOT detected — no live collection was available to verify).
+  `YtDlpSource` takes a `source_type` (`for_source(bin, type)`; `new`
+  defaults to YouTube); the registry builds YouTube + Twitch +
+  TestSource; `import:sources` lists Twitch. Twitch channel fetches
+  normalize bare `twitch.tv/<login>` → `<login>/videos` (a bare URL
+  returns the live stream object while live; `/videos` returns the
+  videos playlist in both states). Engine fallback
+  (`twitch_channel_from_json`): Twitch VOD JSON has no `channel_id`,
+  so the channel is the uploader login — `uploader_id` for full VOD
+  JSON, `playlist_id` for flat entries guarded by the
+  `TWITCH_VIDEOS_LISTING_SUFFIX` (`" - All Videos sorted by Date"`)
+  so a collection's entries never mis-key a channel. `parse_channel`
+  strips the listing-title suffix (title becomes the login) and falls
+  back `custom_url` to the login. `twitch_video_id` is canonical `v`
+  + digits (PHP's `Str::start($id, 'v')`). Admin queue helpers
+  generalized via a per-source `download_video_id` helper.
+  Filesystem matching: `match_twitch_filename` (`-v<digits>` /
+  `[v<digits>]`, 9–10 digits per PHP). Fixtures are real yt-dlp
+  output (`tests/fixtures/twitch-vod-v2946364783.json`,
+  `twitch-channel-shroud.json`, `twitch-channel-videos.jsonl`).
+  Download format selector verified live for a Twitch VOD
+  (1080p60 mp4 avc1.4D402A mp4a.40.2), so the existing downloader args
+  work for Twitch.
+- **Live through the real app (not just faked tests):**
+  `import:url https://www.twitch.tv/videos/2946364783` imported the
+  VOD (`twitch|v2946364783`, "100% CHAPTER 3 WILL BE FINISHED.",
+  19,098s) with channel `twitch|shroud`; `import:channel-url
+  https://www.twitch.tv/shroud` imported **1,631 items in ~17s**
+  (1,630 VODs + channel). Twitch channels have no thumbnails in the
+  `/videos` object (avatar-less channel rows in v1); Twitch channel
+  `--playlists` enumeration has no Twitch equivalent and fails
+  visibly as an ImportError; collections remain unverified and
+  unimplemented.
+- New tests: `tests/twitch.rs` (7) + 2 in
+  `tests/import_metadata.rs` + Twitch filename tests +
+  `import:sources` asserting Twitch.
+
+### 5. Cleanup audit: no CLI-only gaps in the archive workflow
+
+Submit → watch run → missing files download → browse, all in the UI:
+
+- Submit: `/admin` forms POST `/admin/videos`, `/admin/playlists`,
+  `/admin/channels`.
+- Watch run: `/admin/queue` (runs + errors, retry run / retry error,
+  prune stale runs).
+- Missing files download: `/admin/missing` (per-video download +
+  download-all) — the UI equivalent of `download:missing`.
+- Browse: home / search / videos / channels / playlists / favorites.
+
+CLI-only and deliberately so (not gaps in that workflow):
+`import:filesystem` (bulk re-import, a migration/ops path, not a
+daily workflow), the maintenance commands (`import:metadata`,
+`import:thumbnails`, `import:delete-missing`,
+`import:delete-duplicates`, `import:refresh-playlists` — the last two
+are now schedulable), and `user:add` / `user:reset-password` (CLI by
+decision #3).
+
+### 6. Ship
+
+- **Binary renamed** `mytube-fresh-tmp` → `mytube` (package name in
+  `Cargo.toml`; the lib stays `app`). CI never referenced the old
+  name. Commands are now `mytube serve`, `mytube queue:work`, etc.
+- **Scheduler** (`src/console/mod.rs`, config in
+  `src/config/mytube.rs`): two opt-in cron vars,
+  `SCHEDULE_PLAYLIST_REFRESH` and `SCHEDULE_DELETE_MISSING`, both
+  empty = off. When set, the scheduler runs
+  `import:refresh-playlists` / `import:delete-missing` on that
+  cadence. Verified with `schedule:list` (tasks shown with next-run
+  times when set, "No scheduled tasks found." otherwise) and two
+  tests in `tests/schedule.rs`. The scaffold `inspire` command and
+  its hourly schedule entry are removed.
+- **Dockerfile** (multi-stage): `node:24-alpine` builds the frontend
+  assets; `rust:1.99-slim-trixie` builds the release binary; runtime
+  is `debian:trixie-slim` (same Debian release as the build image so
+  glibc matches) with `ffmpeg` (ffprobe) and yt-dlp pinned to
+  2026.11.23, non-root `mytube` user, `HEALTHCHECK` on `/up`
+  (verified 200 live). Migrations are built into the binary; the
+  image carries `public/` (built assets) and `resources/views/` next
+  to it, per the framework's deployment guide. `.dockerignore` keeps
+  the context clean (no `.env`, no local DB/videos, no `target/`).
+- **docker-compose.yml**: `app` (migrates `--force`, then serves on
+  8000), `worker` (`queue:work --queue=default,download
+  --concurrency=1` — one worker, one job at a time, so the download
+  concurrency-1 rule holds), `scheduler` (`schedule:work`), plus
+  optional `meilisearch` under the `search` profile (no published
+  port on purpose). One shared volume, `mytube-data`, holds the
+  SQLite DB and the videos.
+- **DEPLOY.md**: quick start, first admin user, env-var table,
+  private-playlist cookies (mount a yt-dlp config into the
+  container's home — the app passes no `--ignore-config`, so Alan's
+  global-config setup keeps working), Meilisearch profile + index
+  commands, the reverse-proxy note for thumbnails/direct links,
+  bare-metal deploy, upgrades.
+- **`.env.example`** documents the MyTube vars (`SEARCH_ENGINE`,
+  `VIDEO_FILE_PLAYBACK` + prefixes, `SCHEDULE_*`).
+- **README.md** now opens with a MyTube section pointing at
+  DEPLOY.md and IDEAL-NOTES.md (the rest is still the stock Laravel
+  scaffold README).
+
+### Open items after the rebuild (carried, not Phase 5 failures)
+
+- The first real `docker build` + boot is still unrun (no Docker in
+  the sandbox) — run it on a machine with Docker before calling the
+  container path verified.
+- Twitch collections unverified/unimplemented; Twitch channels have
+  no thumbnails from the `/videos` object; Twitch channel
+  `--playlists` has no equivalent.
+- The admin import forms accept URLs only — PHP also matched bare IDs
+  (`matchId`); nobody has asked for bare IDs in the new UI.
+- A channel retry defaults to videos-only (the original flags are not
+  stored on the run); a playlist/channel job retry re-dispatches
+  rather than resuming where the first attempt stopped.
+- Direct-link prefix mapping at boot is still unverified live (the
+  mechanism is tested; the reverse-proxy half needs a real deploy).
+- Twitter live fetch could not be verified (extractor rejects profile
+  URLs); Floatplane live fetch works but was left out by the stop
+  criterion.

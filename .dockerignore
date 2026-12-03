@@ -1,0 +1,18 @@
+# Build context: the Dockerfile copies only what the image needs, but
+# keep the context small and never ship secrets or local state.
+.git
+.github
+.agents
+target
+node_modules
+storage/app/database.sqlite
+storage/app/database.sqlite?mode=rwc
+storage/app/videos
+storage/logs
+.env
+.env.*
+!.env.example
+docker-compose.yml
+Dockerfile
+.dockerignore
+tests

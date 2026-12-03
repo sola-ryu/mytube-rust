@@ -1,0 +1,71 @@
+# MyTube — app + queue worker + scheduler.
+#
+# One image (see Dockerfile), three services, one shared volume:
+# `mytube-data` holds the SQLite database and the downloaded videos
+# under /app/storage/app. Bring it up with:
+#
+#   cp .env.example .env   # then set APP_KEY (see DEPLOY.md) and APP_URL
+#   docker compose up -d --build
+#
+# The app service runs migrations on every (re)start, so a deploy is
+# `docker compose up -d --build` and the worker/scheduler restart with
+# the new image. No separate database container: SQLite is the default
+# and the app's models use portable types (see IDEAL-NOTES.md, Phase 1).
+#
+# Optional Meilisearch: `docker compose --profile search up -d`, with
+# SEARCH_ENGINE=meilisearch and MEILISEARCH_HOST=http://meilisearch:7700
+# in .env, then `docker compose exec app mytube search:index` and
+# `search:import` for Video, Channel and Playlist (see DEPLOY.md).
+
+x-common: &common
+    build: .
+    env_file: .env
+    environment:
+        APP_ENV: production
+        APP_DEBUG: 'false'
+        SERVER_HOST: 0.0.0.0
+        SERVER_PORT: '8000'
+        DATABASE_URL: 'sqlite:storage/app/database.sqlite?mode=rwc'
+        YTDL_PATH: /usr/local/bin/yt-dlp
+        YTDL_DOWNLOAD_DIR: storage/app/videos
+    volumes:
+        - mytube-data:/app/storage/app
+    restart: unless-stopped
+
+services:
+    app:
+        <<: *common
+        # Migrate first (once per deploy), then serve. The worker and
+        # scheduler must not race the same migration on a fresh volume.
+        command: sh -c "mytube migrate --force && exec mytube"
+        ports:
+            - '8000:8000'
+
+    worker:
+        <<: *common
+        # One worker, one job at a time: downloads are capped at concurrency
+        # 1 by design (decision #5), and a single worker makes that true for
+        # every queue. Do not raise --concurrency without revisiting it.
+        command: mytube queue:work --queue=default,download --concurrency=1
+
+    scheduler:
+        <<: *common
+        # Runs `schedule:run` at the start of every minute. The schedule is
+        # empty unless SCHEDULE_* cron vars are set in .env (see DEPLOY.md).
+        command: mytube schedule:work
+
+    meilisearch:
+        profiles: ['search']
+        image: getmeili/meilisearch:v1.15.2
+        environment:
+            MEILI_NO_ANALYTICS: 'true'
+        volumes:
+            - meili-data:/meili_data
+        # No published port on purpose: the app reaches it on the internal
+        # network. Publish 7700 only if you want the Meilisearch dashboard,
+        # and set a MEILI_MASTER_KEY in that case.
+        restart: unless-stopped
+
+volumes:
+    mytube-data:
+    meili-data:

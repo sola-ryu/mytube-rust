@@ -1,3 +1,26 @@
+# MyTube (ideal rebuild, Laravel Rust)
+
+A self-hostable archive for online video metadata + local media files.
+yt-dlp is the primary metadata fetcher; the web UI (Inertia + Svelte)
+browses videos, channels, and playlists, plays local files through a
+lightweight proxy (or a direct link), and downloads missing files on
+demand. YouTube and Twitch are supported; identity is an internal
+`uuid` plus a `(source_type, external_id)` composite — external IDs
+are never assumed globally unique.
+
+- **Deploy:** see [DEPLOY.md](DEPLOY.md) (Docker Compose: app +
+  queue worker + scheduler; bare-metal steps included).
+- **Design + phase records:** see [IDEAL-NOTES.md](IDEAL-NOTES.md).
+- **Plan:** `~/workspace/mytube-ideal-rust-plan.md` (the ideal rebuild
+  is complete through Phase 5 — polish + ship; the PHP app stays the
+  live app, there is no cutover in this plan).
+
+```sh
+cargo test            # 144 tests
+npm run build && npm run types:check
+./target/debug/mytube serve   # or `mytube serve` once installed
+```
+
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
 ## About Laravel

@@ -34,6 +34,20 @@ pub struct MyTube {
     /// (`VIDEO_FILE_URL_PREFIXES`, comma-separated).
     #[env("VIDEO_FILE_URL_PREFIXES", separator = ",")]
     pub video_file_url_prefixes: Vec<String>,
+
+    /// Cron expression for the periodic playlist refresh
+    /// (`SCHEDULE_PLAYLIST_REFRESH`, default empty = off). When set, the
+    /// scheduler runs `import:refresh-playlists` on that cadence — e.g.
+    /// `0 3 * * *` for daily at 03:00 UTC.
+    #[env("SCHEDULE_PLAYLIST_REFRESH", default = "")]
+    pub schedule_playlist_refresh: String,
+
+    /// Cron expression for the periodic missing-file scan
+    /// (`SCHEDULE_DELETE_MISSING`, default empty = off). When set, the
+    /// scheduler runs `import:delete-missing` on that cadence — e.g.
+    /// `0 4 * * 0` for weekly on Sunday at 04:00 UTC.
+    #[env("SCHEDULE_DELETE_MISSING", default = "")]
+    pub schedule_delete_missing: String,
 }
 
 impl MyTube {

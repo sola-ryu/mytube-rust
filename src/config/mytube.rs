@@ -35,6 +35,23 @@ pub struct MyTube {
     #[env("VIDEO_FILE_URL_PREFIXES", separator = ",")]
     pub video_file_url_prefixes: Vec<String>,
 
+    /// Reverse proxies whose `X-Forwarded-*` headers the app trusts
+    /// (`TRUSTED_PROXIES`, comma-separated). Behind a proxy that
+    /// terminates TLS, the proxy is the only thing that knows the
+    /// request came in over HTTPS — without trusting it, generated
+    /// links (and `request.ip()`) use the proxy's plain-HTTP
+    /// connection instead. Default `172.16.0.0/12,10.0.0.0/8` — the
+    /// standard Docker bridge ranges, so a Traefik container on a
+    /// Docker network works with no configuration. Entries are IP
+    /// addresses, CIDR networks, or `*` for any proxy; an entry that
+    /// isn't one of those refuses to boot.
+    #[env(
+        "TRUSTED_PROXIES",
+        separator = ",",
+        default = vec!["172.16.0.0/12".to_owned(), "10.0.0.0/8".to_owned()]
+    )]
+    pub trusted_proxies: Vec<String>,
+
     /// Cron expression for the periodic playlist refresh
     /// (`SCHEDULE_PLAYLIST_REFRESH`, default empty = off). When set, the
     /// scheduler runs `import:refresh-playlists` on that cadence — e.g.

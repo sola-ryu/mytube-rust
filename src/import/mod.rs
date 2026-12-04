@@ -8,6 +8,7 @@
 //! - [`ffprobe`] is the best-effort dimension/duration fallback.
 //! - [`engine`] is the only path from source JSON to the database.
 //! - [`downloader`] runs yt-dlp to fetch a video's file (Phase 2).
+//! - [`thumbs`] generates thumbnails/posters with ffmpeg.
 
 pub mod downloader;
 pub mod engine;
@@ -16,6 +17,7 @@ pub mod filesystem;
 pub mod metadata;
 pub mod source;
 pub mod test_source;
+pub mod thumbs;
 pub mod ytdlp;
 
 use std::path::PathBuf;

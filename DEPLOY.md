@@ -149,6 +149,16 @@ The exact host path depends on where your Docker volume lives
 (`docker volume inspect mytube-rust_mytube-data`). Sidecar thumbnails
 are mapped through the same prefixes by `import:thumbnails`.
 
+Generated thumbnails (`generate:thumbs`, `storage/app/thumbs/`
+inside the same volume) are served at `/thumbs/` — same shape, no
+app route involved:
+
+```nginx
+location /thumbs/ {
+    alias /var/lib/docker/volumes/mytube-rust_mytube-data/_data/thumbs/;
+}
+```
+
 ## Bare metal (no Docker)
 
 ```sh

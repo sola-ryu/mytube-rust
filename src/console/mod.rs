@@ -1,6 +1,7 @@
 mod download;
 mod import;
 mod maintenance;
+mod thumbs;
 mod user;
 
 use laravel::config::Config;

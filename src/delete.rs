@@ -172,6 +172,13 @@ fn local_path(value: &str, config: &MyTube) -> Option<PathBuf> {
 
 /// Map a prefix-mapped public URL back to its filesystem path.
 fn mapped_path(value: &str, config: &MyTube) -> Option<PathBuf> {
+    // Generated thumbnails: `/thumbs/generated/<uuid>@360p.jpg` maps back
+    // to `storage/app/thumbs/generated/<uuid>@360p.jpg` (same URL the
+    // proxy serves them at). Checked first — the thumbs prefix is fixed,
+    // while the video prefixes are operator-configured.
+    if let Some(relative) = value.strip_prefix(crate::import::thumbs::URL_PREFIX) {
+        return Some(PathBuf::from(crate::import::thumbs::THUMBS_DIR).join(relative));
+    }
     for (filesystem_prefix, url_prefix) in config
         .video_file_filesystem_prefixes
         .iter()

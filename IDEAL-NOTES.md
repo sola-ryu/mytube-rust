@@ -968,3 +968,103 @@ decision #3).
 - Twitter live fetch could not be verified (extractor rejects profile
   URLs); Floatplane live fetch works but was left out by the stop
   criterion.
+
+## Follow-ups after Phase 5 (2026-12-03) — delete endpoints + `generate:thumbs`
+
+Alan's order after the rebuild shipped: delete endpoints first, then
+a minimal ffmpeg thumbnail generator. Both landed on `main` the same
+day (commits `5ab834e` and the thumbs commit below), CI green.
+
+### Delete endpoints
+
+- **Routes** (all `DELETE`, `Authenticate` + `require_admin`, same
+  pattern as the admin pages): `/videos/{video}` (`files` flag),
+  `/channels/{channel}` (`playlist_videos` + `files`),
+  `/playlists/{playlist}` (`videos` + `files`). Guests are redirected
+  to `/login`; non-admins get 403. Flags ride in the query string —
+  Inertia `router.delete` puts non-GET data in the request body, and
+  the destroy handlers read them from the query (`parse_bool` accepts
+  `1`/`true`/`on`/`yes`); an unparseable flag redirects back with an
+  error. Each destroy redirects to its index with a flash message
+  ("Video deleted." / "Channel deleted." / "Playlist deleted.").
+- **`src/delete.rs`** holds the shared logic, mirroring PHP's model
+  `delete()` methods: video deletes its files (+ the files on disk
+  with the flag) and always unlinks its thumbnail/poster; channel
+  deletes its playlists (with `videos=true, files` when
+  `playlist_videos`) and videos (with `files`), then the playlist and
+  video rows and the channel images; playlist deletes its items, or
+  each item's video with the `files` flag. Per-video delete also
+  removes the video from every playlist.
+- **Deliberate differences from PHP:**
+  - A stored thumbnail/poster/image value is only unlinked when it
+    resolves to a **local** file under a media root (download dir,
+    `storage/app`, configured filesystem prefixes, or the generated
+    thumbs dir via the `/thumbs/` URL mapping). Remote URLs
+    (e.g. `i.ytimg.com`) are never unlinked. The path is absolutized
+    with lexical `.`/`..` normalization before the containment check.
+  - Dependent rows (playlist items, favorites, files) are removed
+    explicitly — the ideal schema has no `ON DELETE CASCADE`.
+  - `ImportRun`/`ImportError` rows are left as history on delete (the
+    queue page's Phase 4 pruning already flags stale `Pending` runs).
+- **UI:** `resources/js/components/DeleteButton.svelte` — admin-only
+  (reads the `auth.role` shared prop), a confirm step with checkboxes
+  for the flags, then `router.delete` with the flags as a query
+  string. Wired into `Videos/Show` (`files`), `Channels/Show`
+  (`playlist_videos` + `files`), `Playlists/Show` (`videos` + `files`).
+- **Tests:** `tests/delete.rs` (10 tests: rows-only and with-files
+  video deletes, local-vs-remote thumbnail unlink, non-admin 403 +
+  guest redirect, unknown-uuid 404, invalid flag redirect-back,
+  channel full cascade and rows-only, playlist with-videos and
+  rows-only). `Channel` gained the `favorite_users` BelongsToMany the
+  other two models already had.
+
+### `generate:thumbs`
+
+- **Command:** `generate:thumbs {uuid?*}` — videos with a local file
+  and a missing `thumbnail_url` or `poster_url`; with uuids, only
+  those. One frame at 30% of the duration (10s when unknown), a
+  480x360 thumbnail and a 1280x720 poster under
+  `storage/app/thumbs/generated/{uuid}@360p.jpg` /
+  `{uuid}@720p.jpg`, and the URLs set on the video. Message mirrors
+  PHP: "Generated thumbnails for N videos." / "..., M failed." with a
+  non-zero exit when any video failed.
+- **`src/import/thumbs.rs`:** `generate()` takes the output dir and
+  the ffmpeg/ffprobe binary names as parameters (the command passes
+  `GENERATED_DIR`, `"ffmpeg"`, `"ffprobe"`; tests pass scratch dirs
+  and bogus binary names). Each size is generated independently — a
+  half-done video gets its missing size filled in, instead of PHP's
+  behaviour of setting both URLs when only the 360p file existed.
+  The fit is ffmpeg `scale=…:force_original_aspect_ratio=decrease,
+  pad=…:black` in a single call per size (PHP's Intervention
+  scale + black canvas, no new image dependency), through the
+  framework process layer with the downloader's error mapping
+  (`BinaryMissing` / `CommandFailed` / `TimedOut`), 120s timeout.
+- **Deliberate differences from PHP:**
+  - No YouTube-only restriction — ffmpeg doesn't care about the
+    source, so Twitch videos with files qualify too.
+  - Duration comes from the stored file/video columns first; ffprobe
+    runs only when both are missing, and a missing ffprobe falls back
+    to 10s (never hard-required, as in the import engine). A missing
+    **ffmpeg** is fatal for the command: it reports clearly
+    ("Cannot generate thumbnails: ffmpeg binary not found: ffmpeg")
+    and exits 1.
+  - Command only; no admin UI trigger.
+- **Serving:** the app has no media route — `DEPLOY.md` now documents
+  the `/thumbs/` nginx location (same volume, `thumbs/` under it).
+  Delete's `local_path` maps `/thumbs/` URLs back to
+  `storage/app/thumbs/`, so deleting a video with the files flag
+  unlinks its generated thumbnails (covered by a test).
+- **Tests:** `tests/thumbnails.rs` (7 tests). Real generation from a
+  ffmpeg-made `testsrc` mp4 (JPEG magic + ffprobe-verified 480x360 /
+  1280x720 + URLs set), skip when both URLs are present, skip when no
+  files, uuid filtering, missing-ffmpeg `BinaryMissing`, ffprobe
+  fallback to 10s with a bogus ffprobe, delete unlinking a generated
+  thumbnail. Test mp4s are generated into the temp dir, never written
+  into `tests/fixtures/`; the command's generated files land in the
+  gitignored `storage/app/thumbs/generated/` and each test removes
+  its own. (Test gotcha: the factory sets `duration` 60–3600s on both
+  video and file, so the file duration must be overridden to the
+  clip's length — a 30% seek past the clip's end makes ffmpeg exit 0
+  with no output, which the generator reports as a failure. Also,
+  `video_files.path` is unique, so two videos in one test need two
+  copies of the clip.)

@@ -26,6 +26,10 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY .cargo/ ./.cargo/
 # Fetch dependencies in their own layer so source edits don't refetch.
+# Cargo.toml declares `[lib] name = "app"`, so the manifest only parses
+# once src/lib.rs (and src/main.rs for the binary) exist — stub them
+# here; the real sources are copied over them below.
+RUN mkdir -p src && touch src/lib.rs src/main.rs
 RUN cargo fetch
 COPY src/ ./src/
 COPY database/ ./database/

@@ -1,9 +1,13 @@
+use laravel::config::Section;
 use laravel::http::{Query, Request, Response};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 
+use crate::config::mytube::MyTube;
+use crate::delete::delete_playlist;
 use crate::http::handlers::support::{is_favorite, playlist_card_page};
+use crate::http::handlers::videos::parse_destroy_flag;
 use crate::models::{Channel, Playlist, PlaylistItem, SourceType, Video, VideoFile};
 
 #[laravel::query]
@@ -85,4 +89,33 @@ pub async fn show(playlist: Playlist, request: Request) -> laravel::Result<Respo
         },
     )
     .into_response())
+}
+
+/// PHP `PlaylistController::destroy` (admin-only, see routes): delete the
+/// playlist, with `?videos=1` deleting the videos in it and `?files=1`
+/// unlinking their local files. Flags ride in the query string, as in
+/// `videos::destroy`.
+#[laravel::query]
+pub struct DestroyPlaylist {
+    videos: Option<String>,
+    files: Option<String>,
+}
+
+pub async fn destroy(
+    playlist: Playlist,
+    Query(flags): Query<DestroyPlaylist>,
+    config: Section<MyTube>,
+) -> laravel::Result<Response> {
+    let videos = match parse_destroy_flag("videos", &flags.videos) {
+        Ok(value) => value,
+        Err(message) => return Ok(Redirect::back().with("status", message).into_response()),
+    };
+    let files = match parse_destroy_flag("files", &flags.files) {
+        Ok(value) => value,
+        Err(message) => return Ok(Redirect::back().with("status", message).into_response()),
+    };
+    delete_playlist(&playlist, videos, files, &config).await?;
+    Ok(redirect!(self::index)
+        .with("status", "Playlist deleted.")
+        .into_response())
 }

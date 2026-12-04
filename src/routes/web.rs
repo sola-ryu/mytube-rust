@@ -20,6 +20,15 @@ pub fn routes(route: &mut Router) {
     route.get("/playlists", playlists::index);
     route.get("/playlists/{playlist}", playlists::show);
 
+    // Admin-only destroys (PHP's resource `destroy` routes): guests are
+    // redirected to login by `Authenticate`, signed-in non-admins get a
+    // 403 from `require_admin` — the same pair that guards `/admin`.
+    route.middleware(Authenticate).middleware(require_admin).group(|route| {
+        route.delete("/videos/{video}", videos::destroy);
+        route.delete("/channels/{channel}", channels::destroy);
+        route.delete("/playlists/{playlist}", playlists::destroy);
+    });
+
     route.get("/stream/{video}", stream::stream);
 
     route.get("/manifest.json", meta::manifest);

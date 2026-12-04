@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::config::mytube::MyTube;
+use crate::delete::delete_video;
 use crate::http::handlers::support::{
     best_file, file_views, format_description, is_favorite, parse_bool, playlist_cards_plain,
 };
@@ -200,4 +201,36 @@ pub async fn show(
         },
     )
     .into_response())
+}
+
+/// PHP `VideoController::destroy` (admin-only, see routes): delete the
+/// video, unlinking its local files when `?files=1`. The flags ride in
+/// the query string — Inertia sends `router.delete` data in the body,
+/// which a DELETE route cannot rely on. An invalid flag redirects back
+/// with a flashed error, as the index does for invalid filters.
+#[laravel::query]
+pub struct DestroyVideo {
+    files: Option<String>,
+}
+
+pub async fn destroy(
+    video: Video,
+    Query(flags): Query<DestroyVideo>,
+    config: Section<MyTube>,
+) -> laravel::Result<Response> {
+    let files = match parse_destroy_flag("files", &flags.files) {
+        Ok(files) => files,
+        Err(message) => return Ok(Redirect::back().with("status", message).into_response()),
+    };
+    delete_video(&video, files, &config).await?;
+    Ok(redirect!(self::index).with("status", "Video deleted.").into_response())
+}
+
+/// A destroy flag from the query string: absent is false, `1`/`true`/
+/// `on`/`yes` is true — anything else is a validation error, as in PHP.
+pub fn parse_destroy_flag(field: &str, value: &Option<String>) -> Result<bool, String> {
+    match value.as_deref() {
+        None => Ok(false),
+        Some(value) => parse_bool(value).ok_or_else(|| format!("The {field} field must be true or false.")),
+    }
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
     import { Link } from '@inertiajs/svelte';
+    import DeleteButton from '../../components/DeleteButton.svelte';
     import EmptyState from '../../components/EmptyState.svelte';
     import FavoriteButton from '../../components/FavoriteButton.svelte';
     import PlaylistCard from '../../components/PlaylistCard.svelte';
@@ -99,6 +100,12 @@
                     </a>
                 {/if}
             </div>
+
+            <DeleteButton
+                action={`/videos/${video.uuid}`}
+                options={[{ key: 'files', label: 'Also delete the local files from disk' }]}
+                confirmTitle="Delete this video from the archive?"
+            />
 
             <p class="mt-3 text-sm text-zinc-500 dark:text-zinc-400">
                 {#if video.published_at}

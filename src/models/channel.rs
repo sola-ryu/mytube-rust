@@ -1,9 +1,9 @@
-use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::search::Searchable;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use crate::models::{Playlist, SourceType, Video};
+use crate::models::{Playlist, SourceType, User, Video};
 
 #[model(searchable)]
 pub struct Channel {
@@ -33,6 +33,12 @@ pub struct Channel {
     pub videos: HasMany<Video>,
     #[has_many]
     pub playlists: HasMany<Playlist>,
+    #[belongs_to_many(
+        table = "user_favorite_channels",
+        foreign_join_key = "channel_id",
+        related_join_key = "user_id"
+    )]
+    pub favorite_users: BelongsToMany<User>,
 }
 
 impl Searchable for Channel {}

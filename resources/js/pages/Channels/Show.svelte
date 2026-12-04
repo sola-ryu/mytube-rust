@@ -1,5 +1,6 @@
 <script lang="ts">
     import ChannelTabs from '../../components/ChannelTabs.svelte';
+    import DeleteButton from '../../components/DeleteButton.svelte';
     import FavoriteButton from '../../components/FavoriteButton.svelte';
     import Layout from '../../layouts/Layout.svelte';
     import { sourceLabel } from '../../lib/format';
@@ -26,6 +27,20 @@
     <div class="flex flex-wrap items-center gap-3">
         <span class="text-sm text-zinc-500 dark:text-zinc-400">{sourceLabel(channel.source_type)}</span>
         <FavoriteButton kind="channel" uuid={channel.uuid} isFavorite={is_favorite} />
+    </div>
+
+    <div class="mt-4">
+        <DeleteButton
+            action={`/channels/${channel.uuid}`}
+            options={[
+                {
+                    key: 'playlist_videos',
+                    label: 'Also delete this channel’s playlists and their videos',
+                },
+                { key: 'files', label: 'Also delete the local files from disk' },
+            ]}
+            confirmTitle="Delete this channel from the archive?"
+        />
     </div>
 
     {#if description_html}

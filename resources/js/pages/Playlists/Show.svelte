@@ -1,5 +1,6 @@
 <script lang="ts">
     import { Link } from '@inertiajs/svelte';
+    import DeleteButton from '../../components/DeleteButton.svelte';
     import FavoriteButton from '../../components/FavoriteButton.svelte';
     import Pagination from '../../components/Pagination.svelte';
     import Layout from '../../layouts/Layout.svelte';
@@ -33,6 +34,17 @@
             </p>
         </div>
         <FavoriteButton kind="playlist" uuid={playlist.uuid} isFavorite={is_favorite} />
+    </div>
+
+    <div class="mb-6">
+        <DeleteButton
+            action={`/playlists/${playlist.uuid}`}
+            options={[
+                { key: 'videos', label: 'Also delete the videos in this playlist' },
+                { key: 'files', label: 'Also delete their local files from disk' },
+            ]}
+            confirmTitle="Delete this playlist from the archive?"
+        />
     </div>
 
     {#if playlist.description}

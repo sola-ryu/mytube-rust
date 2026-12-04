@@ -54,7 +54,10 @@ shared volume); a bare-metal path is documented at the bottom.
   disposable.
 - The app container runs as a non-root `mytube` user and listens on
   port 8000. Put a reverse proxy (Traefik, nginx, Caddy) in front of
-  it for HTTPS — the app trusts `APP_URL` for generated links.
+  it for HTTPS. The app trusts the proxy's `X-Forwarded-*` headers
+  for the scheme, host, and client IP (see `TRUSTED_PROXIES` below),
+  so generated links come out `https://` — `APP_URL` only gates
+  which hosts the app answers for.
 - The `worker` service runs `queue:work --queue=default,download
   --concurrency=1`: one worker, one job at a time. Downloads are
   capped at concurrency 1 by design (decision #5); do not raise
@@ -73,6 +76,7 @@ shared volume); a bare-metal path is documented at the bottom.
 | `YTDL_PATH` | `yt-dlp` | In the image: `/usr/local/bin/yt-dlp` (pinned 2026.11.23). |
 | `SEARCH_ENGINE` | `database` | Or `meilisearch` (see below). |
 | `VIDEO_FILE_PLAYBACK` | `proxy` | Or `direct` (see below). |
+| `TRUSTED_PROXIES` | `172.16.0.0/12,10.0.0.0/8` | Reverse proxies whose `X-Forwarded-*` headers the app trusts (comma-separated IPs, CIDR networks, or `*`). The default covers the standard Docker bridge ranges, so Traefik in Docker works with no setting; set it explicitly for a proxy elsewhere. |
 | `SCHEDULE_PLAYLIST_REFRESH` | — (off) | Cron expr, e.g. `0 3 * * *`, runs `import:refresh-playlists`. |
 | `SCHEDULE_DELETE_MISSING` | — (off) | Cron expr, e.g. `0 4 * * 0`, runs `import:delete-missing`. |
 

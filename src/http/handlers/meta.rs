@@ -32,9 +32,12 @@ pub async fn robots(config: Section<MyTube>) -> laravel::Result<Response> {
 
 pub async fn opensearch(request: Request) -> laravel::Result<Response> {
     let name = laravel::config().app.name.clone();
-    let host = request.host();
+    // The origin carries the request's scheme and host — behind a
+    // trusted proxy, the proxy's forwarded headers — so the links here
+    // stay https:// when the site is served over HTTPS.
+    let origin = request.origin();
     let xml = format!(
-        "<OpenSearchDescription xmlns=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:moz=\"http://www.mozilla.org/2006/browser/search/\">\n    <ShortName>{name}</ShortName>\n    <Description>Search {name}</Description>\n    <InputEncoding>UTF-8</InputEncoding>\n    <Image width=\"16\" height=\"16\" type=\"image/x-icon\">http://{host}/favicon.ico</Image>\n    <Url type=\"text/html\" template=\"http://{host}/search\">\n        <Param name=\"q\" value=\"{{searchTerms}}\"/>\n    </Url>\n    <Url type=\"application/opensearchdescription+xml\"\n        rel=\"self\"\n        template=\"http://{host}/opensearch.xml\"/>\n    <moz:SearchForm>http://{host}/</moz:SearchForm>\n</OpenSearchDescription>\n"
+        "<OpenSearchDescription xmlns=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:moz=\"http://www.mozilla.org/2006/browser/search/\">\n    <ShortName>{name}</ShortName>\n    <Description>Search {name}</Description>\n    <InputEncoding>UTF-8</InputEncoding>\n    <Image width=\"16\" height=\"16\" type=\"image/x-icon\">{origin}/favicon.ico</Image>\n    <Url type=\"text/html\" template=\"{origin}/search\">\n        <Param name=\"q\" value=\"{{searchTerms}}\"/>\n    </Url>\n    <Url type=\"application/opensearchdescription+xml\"\n        rel=\"self\"\n        template=\"{origin}/opensearch.xml\"/>\n    <moz:SearchForm>{origin}/</moz:SearchForm>\n</OpenSearchDescription>\n"
     );
     Ok(([(laravel::http::header::CONTENT_TYPE, "application/xml")], xml).into_response())
 }

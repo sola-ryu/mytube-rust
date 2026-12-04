@@ -40,9 +40,12 @@ RUN cargo build --release
 FROM debian:trixie-slim
 # ffmpeg provides ffprobe (metadata fallback); yt-dlp is pinned to the
 # release verified against the app in the sandbox — bump deliberately.
+# The downloaded `yt-dlp` file is a Python zipapp, so the image needs a
+# Python interpreter or every invocation dies with exit 127
+# (`env: 'python3': No such file or directory`).
 ARG YTDLP_VERSION=2026.11.23
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
+    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg python3 \
     && curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp" \
         -o /usr/local/bin/yt-dlp \
     && chmod +x /usr/local/bin/yt-dlp \

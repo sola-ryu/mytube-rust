@@ -1,4 +1,4 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 /// The ideal schema (see `~/workspace/mytube-ideal-rust-plan.md` and
 /// `IDEAL-NOTES.md`). Portable types and SQL only: nothing here locks the
@@ -9,7 +9,7 @@ use laravel::db::AnyTransaction;
 /// Identity rule: archive entities carry an internal `uuid` primary key
 /// plus a `(source_type, external_id)` unique composite. External ids are
 /// only unique within their source, so nothing keys off a bare external id.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("channels", |table| {
             table.uuid("uuid").primary();

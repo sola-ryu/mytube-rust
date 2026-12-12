@@ -25,6 +25,11 @@ x-common: &common
         APP_DEBUG: 'false'
         SERVER_HOST: 0.0.0.0
         SERVER_PORT: '8000'
+        # Must stay above the reverse proxy's upstream idle timeout
+        # (Traefik defaults to 90s) so the proxy never reuses a
+        # connection the app has already closed. The framework
+        # default is 75s — on the wrong side of Traefik's.
+        SERVER_IDLE_TIMEOUT: '120'
         DATABASE_URL: 'sqlite:storage/app/database.sqlite?mode=rwc'
         YTDL_PATH: /usr/local/bin/yt-dlp
         YTDL_DOWNLOAD_DIR: storage/app/videos

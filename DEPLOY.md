@@ -77,6 +77,7 @@ shared volume); a bare-metal path is documented at the bottom.
 | `SEARCH_ENGINE` | `database` | Or `meilisearch` (see below). |
 | `VIDEO_FILE_PLAYBACK` | `proxy` | Or `direct` (see below). |
 | `TRUSTED_PROXIES` | `172.16.0.0/12,10.0.0.0/8` | Reverse proxies whose `X-Forwarded-*` headers the app trusts (comma-separated IPs, CIDR networks, or `*`). The default covers the standard Docker bridge ranges, so Traefik in Docker works with no setting; set it explicitly for a proxy elsewhere. |
+| `SERVER_IDLE_TIMEOUT` | `75` (framework); `120` in compose | Seconds before the server closes an idle connection. Keep it above your reverse proxy's upstream idle timeout (Traefik defaults to 90s) so the proxy never reuses a connection the app has already closed; `0` disables idle closing. Raise it past 120 if your proxy's timeout is higher. |
 | `SCHEDULE_PLAYLIST_REFRESH` | — (off) | Cron expr, e.g. `0 3 * * *`, runs `import:refresh-playlists`. |
 | `SCHEDULE_DELETE_MISSING` | — (off) | Cron expr, e.g. `0 4 * * 0`, runs `import:delete-missing`. |
 
